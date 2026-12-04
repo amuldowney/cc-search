@@ -146,3 +146,227 @@ func TestRetrievalDiversityFlags(t *testing.T) {
 		t.Fatalf("code=%d stderr=%s %+v", code, stderr, got)
 	}
 }
+
+func writeFamilySession(t *testing.T, root, filename, sessionID, parentPath, content string) string {
+	t.Helper()
+	path := filepath.Join(root, filename+".jsonl")
+	header := fmt.Sprintf(`{"type":"session","id":%q,"timestamp":"2026-08-25T00:00:00Z","cwd":"/work"`, sessionID)
+	if parentPath != "" {
+		header += fmt.Sprintf(`,"parentSession":%q,"visibility":"attached"`, parentPath)
+	}
+	header += "}\n"
+	body := header + fmt.Sprintf(`{"type":"message","id":%q,"timestamp":"2026-08-25T00:00:01Z","message":{"role":"user","content":[{"type":"text","text":%q}]}}`+"\n", "message-"+sessionID, content) +
+		fmt.Sprintf(`{"type":"message","id":%q,"timestamp":"2026-08-25T00:00:02Z","message":{"role":"assistant","content":[{"type":"toolCall","id":%q,"name":"bash","arguments":{"command":"familycommand"}}]}}`+"\n", "call-"+sessionID, "tool-"+sessionID)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func familyRetrievalFixture(t *testing.T) (Config, map[string]string) {
+	t.Helper()
+	root := t.TempDir()
+	paths := map[string]string{}
+	paths["root"] = writeFamilySession(t, root, "root", "root", "", "familyneedle")
+	paths["child"] = writeFamilySession(t, root, "child", "child", paths["root"], "familyneedle")
+	paths["grandchild"] = writeFamilySession(t, root, "grandchild", "grandchild", paths["child"], "familyneedle")
+	paths["sibling"] = writeFamilySession(t, root, "sibling", "sibling", paths["root"], "familyneedle")
+	// Some recorded parentSession values use the parent ID rather than its path.
+	paths["id-child"] = writeFamilySession(t, root, "id-child", "id-child", "root", "familyneedle")
+	// This child has no parentSession header. Its parent's recorded activity link
+	// is still authoritative even though the activity completed.
+	paths["completed"] = writeFamilySession(t, root, "completed", "completed-child", "", "familyneedle")
+	rootBody, err := os.ReadFile(paths["root"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootBody = append(rootBody, []byte(fmt.Sprintf(
+		`{"type":"custom","customType":"pi:activity-linked","id":"link-completed","timestamp":"2026-08-25T00:00:03Z","data":{"activityId":"completed-activity","sessionFile":%q}}`+"\n"+
+			`{"type":"custom","customType":"pi:activity-terminal","id":"terminal-completed","timestamp":"2026-08-25T00:01:00Z","data":{"activityId":"completed-activity","status":"completed","resultSummary":"finished"}}`+"\n", paths["completed"]))...)
+	if err := os.WriteFile(paths["root"], rootBody, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	paths["foreign"] = writeFamilySession(t, root, "foreign", "foreign-root", "", "unrelated")
+	foreignBody, err := os.ReadFile(paths["foreign"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths["foreign"], []byte(strings.ReplaceAll(string(foreignBody), "familycommand", "unrelatedcommand")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	paths["foreign-child"] = writeFamilySession(t, root, "foreign-child", "foreign-child", paths["foreign"], "familyneedle")
+	paths["orphan"] = writeFamilySession(t, root, "orphan", "orphan-child", "", "familyneedle")
+	return Config{IndexPath: filepath.Join(t.TempDir(), "index.db"), TranscriptDirs: []string{root}}, paths
+}
+
+func TestRetrievalExcludesRecordedSessionFamily(t *testing.T) {
+	cfg, _ := familyRetrievalFixture(t)
+	t.Setenv("PI_SESSION_ID", "root")
+
+	search, stderr, code := run(t, cfg, "search", "familyneedle")
+	if code != 0 || search.Total != 2 {
+		t.Fatalf("default search should retain only unrelated and unlinked history: code=%d stderr=%s results=%+v", code, stderr, search.Results)
+	}
+	for _, result := range search.Results {
+		if result.SessionID != "foreign-child" && result.SessionID != "orphan-child" {
+			t.Errorf("recorded family session leaked into search: %+v", result)
+		}
+	}
+
+	var context output.ContextResponse
+	var stdout, errout bytes.Buffer
+	if code := Run([]string{"context", "familyneedle", "--before", "0", "--after", "0"}, cfg, &stdout, &errout); code != 0 {
+		t.Fatalf("context code=%d stderr=%s", code, errout.String())
+	}
+	decodeValue(t, &stdout, &context)
+	if context.TotalHits != 2 || context.Total != 2 {
+		t.Fatalf("context should exclude the connected family: %+v", context)
+	}
+	for _, result := range context.Results {
+		if result.SessionID != "foreign-child" && result.SessionID != "orphan-child" {
+			t.Errorf("recorded family session leaked into context expansion: %+v", result)
+		}
+	}
+
+	stdout.Reset()
+	errout.Reset()
+	if code := Run([]string{"commands", "familycommand"}, cfg, &stdout, &errout); code != 0 {
+		t.Fatalf("commands code=%d stderr=%s", code, errout.String())
+	}
+	var commands output.CommandsResponse
+	decodeValue(t, &stdout, &commands)
+	if commands.Total != 2 {
+		t.Fatalf("commands should exclude the connected family: %+v", commands)
+	}
+	for _, command := range commands.Commands {
+		if command.SessionID != "foreign-child" && command.SessionID != "orphan-child" {
+			t.Errorf("recorded family session leaked into commands: %+v", command)
+		}
+	}
+
+	stdout.Reset()
+	errout.Reset()
+	if code := Run([]string{"commands", "familycommand", "--include-current"}, cfg, &stdout, &errout); code != 0 {
+		t.Fatalf("commands include-current code=%d stderr=%s", code, errout.String())
+	}
+	decodeValue(t, &stdout, &commands)
+	if commands.Total != 8 {
+		t.Fatalf("commands --include-current should restore the family: %+v", commands)
+	}
+	stdout.Reset()
+	errout.Reset()
+	if code := Run([]string{"commands", "familycommand", "--session", "child"}, cfg, &stdout, &errout); code != 0 {
+		t.Fatalf("commands explicit session code=%d stderr=%s", code, errout.String())
+	}
+	decodeValue(t, &stdout, &commands)
+	if commands.Total != 1 || commands.Commands[0].SessionID != "child" {
+		t.Fatalf("commands explicit session should override family exclusion: %+v", commands)
+	}
+
+	stdout.Reset()
+	errout.Reset()
+	if code := Run([]string{"context", "familyneedle", "--include-current", "--hits", "0", "--before", "0", "--after", "0"}, cfg, &stdout, &errout); code != 0 {
+		t.Fatalf("context include-current code=%d stderr=%s", code, errout.String())
+	}
+	decodeValue(t, &stdout, &context)
+	if context.TotalHits != 8 || context.Total != 8 {
+		t.Fatalf("context --include-current should restore the family: %+v", context)
+	}
+}
+
+func TestFamilyExclusionPrecedesWindowsAndLimits(t *testing.T) {
+	windowRoot := t.TempDir()
+	rootPath := filepath.Join(windowRoot, "root.jsonl")
+	windowBody := func(id, parent, timestamp string) []byte {
+		header := fmt.Sprintf(`{"type":"session","id":%q,"timestamp":"2026-08-24T00:00:00Z","cwd":"/work"`, id)
+		if parent != "" {
+			header += fmt.Sprintf(`,"parentSession":%q,"visibility":"attached"`, parent)
+		}
+		return []byte(header + "}\n" + fmt.Sprintf(`{"type":"message","id":%q,"timestamp":%q,"message":{"role":"user","content":[{"type":"text","text":"familywindowneedle"}]}}`+"\n", "message-"+id, timestamp))
+	}
+	if err := os.WriteFile(rootPath, windowBody("root", "", "2026-08-26T00:00:01Z"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(windowRoot, "child.jsonl"), windowBody("child", rootPath, "2026-08-26T00:00:02Z"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(windowRoot, "history.jsonl"), windowBody("history", "", "2026-08-25T00:00:01Z"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	windowCfg := Config{IndexPath: filepath.Join(t.TempDir(), "index.db"), TranscriptDirs: []string{windowRoot}}
+	t.Setenv("PI_SESSION_ID", "root")
+	got, stderr, code := run(t, windowCfg, "search", "familywindowneedle", "--window-messages", "1")
+	if code != 0 || got.Total != 1 || got.Results[0].SessionID != "history" {
+		t.Fatalf("search family filter must precede the message window: code=%d stderr=%s results=%+v", code, stderr, got.Results)
+	}
+
+	commandRoot := t.TempDir()
+	commandRootPath := writeFamilySession(t, commandRoot, "root", "root", "", "irrelevant")
+	childPath := writeFamilySession(t, commandRoot, "child", "child", commandRootPath, "irrelevant")
+	writeFamilySession(t, commandRoot, "history", "history", "", "irrelevant")
+	for _, path := range []string{commandRootPath, childPath} {
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(strings.ReplaceAll(string(body), "2026-08-25T00:00:02Z", "2026-08-26T00:00:02Z")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body, err := os.ReadFile(filepath.Join(commandRoot, "history.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(commandRoot, "history.jsonl"), []byte(strings.ReplaceAll(string(body), "2026-08-25T00:00:02Z", "2026-08-24T00:00:02Z")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	commandCfg := Config{IndexPath: filepath.Join(t.TempDir(), "index.db"), TranscriptDirs: []string{commandRoot}}
+	var stdout, errout bytes.Buffer
+	if code := Run([]string{"commands", "familycommand", "--limit", "1"}, commandCfg, &stdout, &errout); code != 0 {
+		t.Fatalf("commands code=%d stderr=%s", code, errout.String())
+	}
+	var commands output.CommandsResponse
+	decodeValue(t, &stdout, &commands)
+	if commands.Total != 1 || commands.Commands[0].SessionID != "history" {
+		t.Fatalf("command family filter must precede the limit: %+v", commands)
+	}
+}
+
+func TestRetrievalFamilyCyclesTerminate(t *testing.T) {
+	root := t.TempDir()
+	pathA := filepath.Join(root, "cycle-a.jsonl")
+	pathB := filepath.Join(root, "cycle-b.jsonl")
+	writeFamilySession(t, root, "cycle-a", "cycle-a", pathB, "familyneedle")
+	writeFamilySession(t, root, "cycle-b", "cycle-b", pathA, "familyneedle")
+	writeFamilySession(t, root, "history", "history", "", "familyneedle")
+	cfg := Config{IndexPath: filepath.Join(t.TempDir(), "index.db"), TranscriptDirs: []string{root}}
+	t.Setenv("PI_SESSION_ID", "cycle-a")
+	got, stderr, code := run(t, cfg, "search", "familyneedle")
+	if code != 0 || got.Total != 1 || got.Results[0].SessionID != "history" {
+		t.Fatalf("cycle should be traversed once and excluded: code=%d stderr=%s results=%+v", code, stderr, got.Results)
+	}
+}
+
+func TestRetrievalFamilyTraversalFromChildAndBypasses(t *testing.T) {
+	cfg, _ := familyRetrievalFixture(t)
+	t.Setenv("PI_SESSION_ID", "child")
+
+	got, stderr, code := run(t, cfg, "search", "familyneedle")
+	if code != 0 || got.Total != 2 {
+		t.Fatalf("invocation from a child should exclude its ancestors, siblings, and descendants: code=%d stderr=%s results=%+v", code, stderr, got.Results)
+	}
+	for _, result := range got.Results {
+		if result.SessionID != "foreign-child" && result.SessionID != "orphan-child" {
+			t.Errorf("family session leaked from child invocation: %+v", result)
+		}
+	}
+
+	included, stderr, code := run(t, cfg, "search", "familyneedle", "--include-current")
+	if code != 0 || included.Total != 8 {
+		t.Fatalf("include-current should bypass family exclusion: code=%d stderr=%s results=%+v", code, stderr, included.Results)
+	}
+	explicit, stderr, code := run(t, cfg, "search", "familyneedle", "--session", "root")
+	if code != 0 || explicit.Total != 1 || explicit.Results[0].SessionID != "root" {
+		t.Fatalf("explicit session should override family exclusion: code=%d stderr=%s results=%+v", code, stderr, explicit.Results)
+	}
+}

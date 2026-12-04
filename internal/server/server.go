@@ -160,9 +160,9 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		if queryLimit > 0 {
 			queryLimit++
 		}
-		excludeSession := ""
+		excludeSessionFamily := ""
 		if q.Get("session") == "" && !includeCurrent {
-			excludeSession = currentSessionID()
+			excludeSessionFamily = currentSessionID()
 		}
 		search := index.SearchOptions{
 			Query:          pattern,
@@ -171,12 +171,12 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			WindowMessages: retrieval.windowMessages,
 			WindowHours:    retrieval.hours,
 			CWD:            q.Get("cwd"), PerSession: retrieval.perSession, ReduceNoise: retrieval.reduceNoise,
-			SessionID:        q.Get("session"),
-			ExcludeSessionID: excludeSession,
-			Type:             q.Get("type"),
-			ProseOnly:        !options.All,
-			Any:              any,
-			Raw:              raw,
+			SessionID:              q.Get("session"),
+			ExcludeSessionFamilyID: excludeSessionFamily,
+			Type:                   q.Get("type"),
+			ProseOnly:              !options.All,
+			Any:                    any,
+			Raw:                    raw,
 		}
 		msgs, err := db.Search(search)
 		if err != nil {
@@ -468,11 +468,11 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 		if limit > 0 {
 			limit++
 		}
-		exclude := ""
+		excludeSessionFamily := ""
 		if q.Get("session") == "" && !includeCurrent {
-			exclude = currentSessionID()
+			excludeSessionFamily = currentSessionID()
 		}
-		search := index.SearchOptions{Query: pattern, Limit: limit, SessionID: q.Get("session"), ExcludeSessionID: exclude,
+		search := index.SearchOptions{Query: pattern, Limit: limit, SessionID: q.Get("session"), ExcludeSessionFamilyID: excludeSessionFamily,
 			CWD: q.Get("cwd"), WindowHours: retrieval.hours, WindowMessages: retrieval.windowMessages, PerSession: retrieval.perSession, ReduceNoise: retrieval.reduceNoise,
 			Type: q.Get("type"), ProseOnly: !options.All, Any: any, Raw: raw, PreviewLength: options.indexPreviewLength()}
 		var e error
@@ -495,7 +495,7 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 			selected = selected[:hits]
 		}
 		// Selection and expansion must share a pinned reader snapshot.
-		expanded, e = db.ExpandContext(selected, before, after, !options.All)
+		expanded, e = db.ExpandContextExcludingSessionFamily(selected, before, after, !options.All, search.ExcludeSessionFamilyID)
 		return e
 	})
 	if err != nil {
@@ -571,9 +571,9 @@ func (s *Server) handleCommands(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_input", "match must be arguments, output, or both")
 		return
 	}
-	exclude := ""
+	excludeSessionFamily := ""
 	if q.Get("session") == "" && !includeCurrent {
-		exclude = currentSessionID()
+		excludeSessionFamily = currentSessionID()
 	}
 	var rows []index.CommandRecord
 	queryLimit := limit
@@ -582,7 +582,7 @@ func (s *Server) handleCommands(w http.ResponseWriter, r *http.Request) {
 	}
 	err = s.withDB(r, func(db *index.DB) error {
 		var e error
-		rows, e = db.Commands(index.CommandOptions{Query: pattern, Tool: q.Get("tool"), Match: match, Hours: hours, CWD: q.Get("cwd"), ExcludeSessionID: exclude, SessionID: q.Get("session"), Limit: queryLimit, IncludeOutput: full || includeOutput})
+		rows, e = db.Commands(index.CommandOptions{Query: pattern, Tool: q.Get("tool"), Match: match, Hours: hours, CWD: q.Get("cwd"), ExcludeSessionFamilyID: excludeSessionFamily, SessionID: q.Get("session"), Limit: queryLimit, IncludeOutput: full || includeOutput})
 		return e
 	})
 	if err != nil {

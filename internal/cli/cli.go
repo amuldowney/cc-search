@@ -463,9 +463,9 @@ func runSearch(args []string, cfg Config, stdout, stderr io.Writer) (err error) 
 		queryLimit++
 	}
 
-	excludeSession := ""
+	excludeSessionFamily := ""
 	if f.session == "" && !*includeCurrent {
-		excludeSession = currentSessionID()
+		excludeSessionFamily = currentSessionID()
 	}
 	search := index.SearchOptions{
 		Query:          pattern,
@@ -474,12 +474,12 @@ func runSearch(args []string, cfg Config, stdout, stderr io.Writer) (err error) 
 		WindowMessages: q.windowMessages,
 		WindowHours:    q.hours,
 		CWD:            q.cwd, PerSession: q.perSession, ReduceNoise: q.reduceNoise,
-		SessionID:        f.session,
-		ExcludeSessionID: excludeSession,
-		Type:             *msgType,
-		ProseOnly:        !f.all,
-		Any:              *any,
-		Raw:              *raw,
+		SessionID:              f.session,
+		ExcludeSessionFamilyID: excludeSessionFamily,
+		Type:                   *msgType,
+		ProseOnly:              !f.all,
+		Any:                    *any,
+		Raw:                    *raw,
 	}
 	msgs, err := db.Search(search)
 	if err != nil {
@@ -671,13 +671,13 @@ func runContext(args []string, cfg Config, stdout, stderr io.Writer) (err error)
 	if queryLimit > 0 {
 		queryLimit++
 	}
-	excludeSession := ""
+	excludeSessionFamily := ""
 	if f.session == "" && !*includeCurrent {
-		excludeSession = currentSessionID()
+		excludeSessionFamily = currentSessionID()
 	}
 	search := index.SearchOptions{Query: pattern, Limit: queryLimit, SessionID: f.session,
 		CWD: q.cwd, WindowHours: q.hours, WindowMessages: q.windowMessages, PerSession: q.perSession, ReduceNoise: q.reduceNoise,
-		ExcludeSessionID: excludeSession, Type: *msgType,
+		ExcludeSessionFamilyID: excludeSessionFamily, Type: *msgType,
 		ProseOnly: !f.all, Any: *any, Raw: *raw, PreviewLength: f.indexPreviewLength()}
 	selected, err := db.Search(search)
 	if err != nil {
@@ -703,7 +703,7 @@ func runContext(args []string, cfg Config, stdout, stderr io.Writer) (err error)
 		fmt.Fprintf(stderr, "cc-search: no message contained every term; relaxed to any term (%d results). These are related, not exact.\n", len(selected))
 	}
 
-	expanded, err := db.ExpandContext(selected, *before, *after, !f.all)
+	expanded, err := db.ExpandContextExcludingSessionFamily(selected, *before, *after, !f.all, search.ExcludeSessionFamilyID)
 	if err != nil {
 		return err
 	}
@@ -780,11 +780,11 @@ func runCommands(args []string, cfg Config, stdout, stderr io.Writer) (err error
 	if queryLimit > 0 {
 		queryLimit++
 	}
-	exclude := ""
+	excludeSessionFamily := ""
 	if f.session == "" && !*includeCurrent {
-		exclude = currentSessionID()
+		excludeSessionFamily = currentSessionID()
 	}
-	rows, err := db.Commands(index.CommandOptions{Query: pattern, Tool: *tool, Match: *match, CWD: q.cwd, Hours: q.hours, ExcludeSessionID: exclude, SessionID: f.session, Limit: queryLimit, IncludeOutput: f.full || *includeOutput || *outputFlag})
+	rows, err := db.Commands(index.CommandOptions{Query: pattern, Tool: *tool, Match: *match, CWD: q.cwd, Hours: q.hours, ExcludeSessionFamilyID: excludeSessionFamily, SessionID: f.session, Limit: queryLimit, IncludeOutput: f.full || *includeOutput || *outputFlag})
 	if err != nil {
 		return err
 	}

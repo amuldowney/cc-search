@@ -157,9 +157,11 @@ cc-search search '"caddy" OR "pihole" NOT "proxy"' --raw
 
 Raw queries are never relaxed and punctuation must be quoted for FTS5.
 
-When run inside pi, search, context and commands exclude the current pi session by default because
-it is already in the caller's context. `--include-current` restores it, and an
-explicit `--session ID` always selects that session.
+When run inside pi, search, context and commands exclude the current session's
+recorded connected conversation family by default because it is already in the
+caller's context. Family links come only from indexed parent-session and
+activity metadata. `--include-current` restores the family, and an explicit
+`--session ID` always selects that session.
 
 ## Retrieval controls
 

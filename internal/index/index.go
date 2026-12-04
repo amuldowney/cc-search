@@ -172,8 +172,11 @@ type SearchOptions struct {
 	SessionID      string
 	// ExcludeSessionID removes one session unless SessionID explicitly selects it.
 	ExcludeSessionID string
-	Type             string
-	ProseOnly        bool
+	// ExcludeSessionFamilyID removes the recorded connected family containing
+	// this session unless SessionID explicitly selects a session.
+	ExcludeSessionFamilyID string
+	Type                   string
+	ProseOnly              bool
 	// Any matches messages containing any term rather than all of them.
 	Any bool
 	// Raw passes Query to FTS5 untouched, so it may use OR, NOT, NEAR,
@@ -1182,6 +1185,10 @@ func (d *DB) Search(opts SearchOptions) ([]transcript.Message, error) {
 	if opts.ProseOnly {
 		match = "{prose} : (" + match + ")"
 	}
+	excludedSessions, err := sessionExclusions(d, opts.SessionID, opts.ExcludeSessionFamilyID, opts.ExcludeSessionID)
+	if err != nil {
+		return nil, err
+	}
 
 	compact := opts.PreviewLength > 0 && opts.PreviewLength <= maxCompactPreviewLength
 	candidateJoins := `FROM messages_fts f JOIN messages m ON m.rowid = f.rowid
@@ -1197,9 +1204,10 @@ func (d *DB) Search(opts SearchOptions) ([]transcript.Message, error) {
 		if opts.SessionID != "" {
 			window += ` AND sessionId = ?`
 			args = append(args, opts.SessionID)
-		} else if opts.ExcludeSessionID != "" {
-			window += ` AND sessionId != ?`
-			args = append(args, opts.ExcludeSessionID)
+		} else {
+			clause, excludedArgs := sessionExclusionClause("sessionId", excludedSessions)
+			window += clause
+			args = append(args, excludedArgs...)
 		}
 		if opts.CWD != "" {
 			window += ` AND EXISTS (SELECT 1 FROM sessions cwdSession WHERE cwdSession.sourcePath = messages.sourcePath AND cwdSession.cwd = ?)`
@@ -1216,9 +1224,10 @@ func (d *DB) Search(opts SearchOptions) ([]transcript.Message, error) {
 		if opts.SessionID != "" {
 			candidateWhere += ` AND m.sessionId = ?`
 			args = append(args, opts.SessionID)
-		} else if opts.ExcludeSessionID != "" {
-			candidateWhere += ` AND m.sessionId != ?`
-			args = append(args, opts.ExcludeSessionID)
+		} else {
+			clause, excludedArgs := sessionExclusionClause("m.sessionId", excludedSessions)
+			candidateWhere += clause
+			args = append(args, excludedArgs...)
 		}
 		if opts.CWD != "" {
 			candidateWhere += ` AND EXISTS (SELECT 1 FROM sessions cwdSession WHERE cwdSession.sourcePath = m.sourcePath AND cwdSession.cwd = ?)`
@@ -1557,15 +1566,18 @@ func (d *DB) collectActivities(query string, args ...any) ([]ActivityRecord, err
 // invocation's indexed arguments and/or paired output, never sibling calls or
 // surrounding message prose.
 type CommandOptions struct {
-	Query            string
-	Tool             string
-	SessionID        string
-	Limit            int
-	IncludeOutput    bool
-	Match            string // empty or "both", "arguments", or "output"
-	CWD              string
-	Hours            int
+	Query         string
+	Tool          string
+	SessionID     string
+	Limit         int
+	IncludeOutput bool
+	Match         string // empty or "both", "arguments", or "output"
+	CWD           string
+	Hours         int
+	// ExcludeSessionID removes one session unless SessionID explicitly selects it.
 	ExcludeSessionID string
+	// ExcludeSessionFamilyID removes the recorded connected family unless selected explicitly.
+	ExcludeSessionFamilyID string
 }
 
 // CommandRecord is a normalized historical tool invocation.
@@ -1606,12 +1618,17 @@ func (d *DB) Commands(opts CommandOptions) ([]CommandRecord, error) {
 			WHERE command_fts MATCH ?`
 		args = append(args, commandFTSQuery(opts.Query, match))
 	}
+	excludedSessions, err := sessionExclusions(d, opts.SessionID, opts.ExcludeSessionFamilyID, opts.ExcludeSessionID)
+	if err != nil {
+		return nil, err
+	}
 	if opts.SessionID != "" {
 		query += ` AND i.sessionId = ?`
 		args = append(args, opts.SessionID)
-	} else if opts.ExcludeSessionID != "" {
-		query += ` AND i.sessionId != ?`
-		args = append(args, opts.ExcludeSessionID)
+	} else {
+		clause, excludedArgs := sessionExclusionClause("i.sessionId", excludedSessions)
+		query += clause
+		args = append(args, excludedArgs...)
 	}
 	if opts.Tool != "" {
 		query += ` AND lower(i.toolName) = lower(?)`
@@ -1751,6 +1768,39 @@ func (d *DB) ExpandContext(hits []transcript.Message, before, after int, proseOn
 		return strings.Compare(a.Message.ID, b.Message.ID)
 	})
 	return out, nil
+}
+
+// ExpandContextExcludingSessionFamily prevents excluded family messages from
+// entering the context bundle even if callers pass an unfiltered hit set.
+func (d *DB) ExpandContextExcludingSessionFamily(hits []transcript.Message, before, after int, proseOnly bool, familySessionID string) ([]ContextMessage, error) {
+	if familySessionID == "" {
+		return d.ExpandContext(hits, before, after, proseOnly)
+	}
+	family, err := d.sessionFamilyIDs(familySessionID)
+	if err != nil {
+		return nil, err
+	}
+	excluded := make(map[string]struct{}, len(family))
+	for _, id := range family {
+		excluded[id] = struct{}{}
+	}
+	filteredHits := make([]transcript.Message, 0, len(hits))
+	for _, hit := range hits {
+		if _, skip := excluded[hit.SessionID]; !skip {
+			filteredHits = append(filteredHits, hit)
+		}
+	}
+	expanded, err := d.ExpandContext(filteredHits, before, after, proseOnly)
+	if err != nil {
+		return nil, err
+	}
+	filtered := expanded[:0]
+	for _, item := range expanded {
+		if _, skip := excluded[item.Message.SessionID]; !skip {
+			filtered = append(filtered, item)
+		}
+	}
+	return filtered, nil
 }
 
 // IndexInfo reports derived-index counts and, when requested, transcript files.
