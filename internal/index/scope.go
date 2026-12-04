@@ -34,6 +34,8 @@ type QueryScope struct {
 	Until          *int64
 	ExcludedIDs    []string
 	ExcludedRanges []IDRange
+	// A valid sub-millisecond interval may contain no stored millisecond.
+	emptyMillis bool
 }
 
 func (scope QueryScope) empty() bool {
@@ -79,6 +81,14 @@ func ParseQueryScope(sinceText, untilText *string, excludedIDs, excludedRanges [
 		}
 		scope.ExcludedRanges = append(scope.ExcludedRanges, IDRange{StartID: start, EndID: end})
 	}
+	if sinceText != nil && untilText != nil {
+		start, _ := time.Parse(time.RFC3339Nano, *sinceText)
+		end, _ := time.Parse(time.RFC3339Nano, *untilText)
+		if !start.Before(end) {
+			return QueryScope{}, fmt.Errorf("%w: since must be earlier than until (until is exclusive)", ErrInvalidScope)
+		}
+		scope.emptyMillis = *scope.Since == *scope.Until
+	}
 	scope.ExcludedIDs = append([]string(nil), excludedIDs...)
 	if err := validateQueryScope(scope); err != nil {
 		return QueryScope{}, err
@@ -94,7 +104,12 @@ func parseScopeTime(name, value string) (*int64, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: --%s must be an RFC3339Nano timestamp with an explicit offset or Z: %v", ErrInvalidScope, name, err)
 	}
+	// Stored timestamps are integer milliseconds. Both half-open thresholds
+	// need ceil, not truncation, including instants before the Unix epoch.
 	millis := parsed.UnixMilli()
+	if parsed.Nanosecond()%int(time.Millisecond) != 0 {
+		millis++
+	}
 	return &millis, nil
 }
 
@@ -112,7 +127,7 @@ func validateQueryScope(scope QueryScope) error {
 			return fmt.Errorf("%w: range bounds must be non-empty IDs of at most %d bytes", ErrInvalidScope, maxScopeIDLength)
 		}
 	}
-	if scope.Since != nil && scope.Until != nil && *scope.Since >= *scope.Until {
+	if scope.Since != nil && scope.Until != nil && (*scope.Since > *scope.Until || (*scope.Since == *scope.Until && !scope.emptyMillis)) {
 		return fmt.Errorf("%w: since must be earlier than until (until is exclusive)", ErrInvalidScope)
 	}
 	return nil

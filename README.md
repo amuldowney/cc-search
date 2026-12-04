@@ -179,8 +179,9 @@ activity metadata. `--include-current` restores the family, and an explicit
   aliases and negative counts are rejected before opening the index.
 - `--since TIME` / `--until TIME`: absolute RFC3339Nano timestamps with an
   explicit offset or `Z`; since is inclusive, until exclusive. Equal or reversed
-  intervals are invalid. The index stores milliseconds, so sub-millisecond
-  timestamp precision is reduced to the index's millisecond resolution.
+  intervals are invalid. Indexed timestamps have millisecond precision. Fractional
+  bounds are interpreted against those stored instants (thresholds round up);
+  a valid interval containing no representable millisecond simply returns none.
 - `--exclude-id ID`: exclude an exact full message ID (repeatable).
   `--exclude-range START_ID,END_ID`: exclude the inclusive chronological range;
   exact IDs or unique prefixes are accepted for bounds, which must be forward
