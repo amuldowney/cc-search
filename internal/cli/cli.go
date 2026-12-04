@@ -85,6 +85,9 @@ search options:
   --exclude-id ID       exclude an exact full message ID (repeatable)
   --exclude-range A,B   exclude inclusive chronological IDs in one source/session
   --cwd PATH            exact recorded session working directory
+  --platform KIND       recorded claude, pi or codex platform
+  --activity ID         effective recorded activity ID
+  --activity-role ROLE  start, response, terminal or child
   --per-session N       cap hits per session before total limit (0 = no cap)
   --reduce-noise        demote copied skills and echoed search JSON
   --session ID          restrict to one session
@@ -99,6 +102,12 @@ read options:
   --before N            messages before it (default 5; ancestors in branch mode)
   --after N             messages after it (default 5; branch mode defaults to 0)
   --branch               follow recorded parents, never timestamp neighbors
+  --page-size N          exact single-message rune pages (1–100000; default 2000)
+  --cursor TOKEN         resume a versioned page, using the same --all view
+  --id ID                additional explicit message (repeatable; 32 total)
+  --through ID           inclusive chronological end in one source/session
+  --limit N              range cap (1–1000; default 100; requires --through)
+  --source-version HASH  expected source/view version for range continuation
   Positive --after is invalid in branch mode; descendants are not recorded.
   Copy the full ID from search (Pi session prefixes alone are ambiguous).
 

@@ -91,7 +91,16 @@ func parseQueryScope(q url.Values) (index.QueryScope, error) {
 	if len(excludedIDs)+len(excludedRanges) > index.MaxScopeSelectors {
 		return index.QueryScope{}, fmt.Errorf("at most %d exclusion selectors are allowed", index.MaxScopeSelectors)
 	}
-	return index.ParseQueryScope(sinceText, untilText, excludedIDs, excludedRanges)
+	scope, err := index.ParseQueryScope(sinceText, untilText, excludedIDs, excludedRanges)
+	if err != nil {
+		return index.QueryScope{}, err
+	}
+	for _, name := range []string{"platform", "activity", "activity_role"} {
+		if values, present := q[name]; present && (len(values) != 1 || values[0] == "") {
+			return index.QueryScope{}, fmt.Errorf("%s requires exactly one nonempty value", name)
+		}
+	}
+	return scope.WithSourceFilters(q.Get("platform"), q.Get("activity"), q.Get("activity_role"))
 }
 
 func searchExplanation(query string, raw, any, relaxed bool, cwd, session, excludedSession string, scope index.QueryScope, windowHours, windowMessages, perSession int) *output.SearchExplanation {
@@ -115,7 +124,8 @@ func searchExplanation(query string, raw, any, relaxed bool, cwd, session, exclu
 	}
 	return &output.SearchExplanation{
 		Query: query, Mode: mode, Any: any, EffectiveMode: effectiveMode, Relaxed: relaxed,
-		SourceCWD: cwd, SessionID: session, ExcludedSessionID: excludedSession,
+		SourceCWD: cwd, SessionID: session, ExcludedSessionFamilyID: excludedSession,
+		Platform: scope.Platform, ActivityID: scope.ActivityID, ActivityRole: scope.ActivityRole,
 		Since: formatMillis(scope.Since), Until: formatMillis(scope.Until),
 		ExcludedIDs: append([]string(nil), scope.ExcludedIDs...), ExcludedRanges: ranges,
 		WindowHours: windowHours, WindowMessages: windowMessages, PerSession: perSession,

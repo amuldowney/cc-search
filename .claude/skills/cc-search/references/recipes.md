@@ -11,8 +11,11 @@ cc-search search "deployment decision" --limit 5 --preview-length 220 --format t
 ```
 
 Read the strongest hit with `read FULL_MESSAGE_ID --before 0 --after 0 --full`,
-then its neighbors if needed. Keep a finite `--budget`; raise it deliberately if
-a warning says the selected message was clipped. A relaxed search is a lead,
+then its neighbors if needed. Keep a finite `--budget`; if a full body is
+clipped, use its exact `cursor` with `read FULL_MESSAGE_ID --cursor CURSOR`
+and the same `--all` view. Alternatively start `read FULL_MESSAGE_ID --page-size
+4000`; keep paging until `page.complete`. A source change requires refreshing
+and restarting, not joining incompatible pages. A relaxed search is a lead,
 not proof that every query term appeared in the exchange.
 
 ## Recent work and resumption
@@ -47,8 +50,8 @@ cc-search commands "no such table" --match output --include-output --limit 3 --f
 `--match both` (default) allows terms across arguments and the paired output of
 one invocation. It does not match unrelated siblings or surrounding prose.
 `--include-output` changes display, not what is searched. Tool filters are
-case-insensitive. The current pi session is excluded unless `--include-current`
-or an explicit `--session` is supplied. For conversational/file-dump context
+case-insensitive. The current recorded conversation family is excluded unless
+`--include-current` or an explicit `--session` is supplied. For conversational/file-dump context
 rather than a particular invocation, use `search "term" --all`.
 
 ## Broaden coverage without drowning in repeats
@@ -74,11 +77,40 @@ and session scope. Avoid piling on constraints before you know the corpus.
 cc-search context "deployment decision" --hits 3 --per-session 1 --before 2 --after 3 --preview-length 200 --format text
 ```
 
-Selected hits carry matching excerpts; neighbors are deduplicated and ordered
-chronologically. `hitIds` explains which hits selected a neighbor. Use a focused
-`read --full` to inspect a long message, rather than assuming compact context is
-complete. The context budget applies to expanded bodies, not its separate hit
-list or metadata.
+Selected hit handles identify matching evidence; neighbors are deduplicated and
+ordered chronologically. Bodies appear once in `results`, not again in the
+metadata-only `hits` list. Matched records get budget before incidental earlier
+material. `hitIds` explains which hits selected a neighbor. Compact context is
+not complete evidence: use focused full reads and continuation cursors. The
+budget covers returned bodies, not JSON metadata.
+
+## Source provenance and deliberate scopes
+
+<!-- smoke: provenance -->
+```bash
+cc-search read FULL_MESSAGE_ID --before 0 --after 0 --provenance --verify-source --full --format text
+```
+
+A verified source address names the platform, original record/line and version.
+Changed or unavailable sources are reported explicitly; normalized text/tools
+are not lossless attachment retrieval. `read ID --branch --before 5 --full`
+follows only recorded parent edges and reports incomplete ancestry; ordinary
+`--before/--after` remains chronological.
+
+<!-- smoke: scope -->
+```bash
+cc-search search "deployment" --since "2000-01-01T00:00:00Z" --platform pi --explain --limit 5 --format text
+```
+
+`--since` is inclusive and `--until` exclusive, with explicit RFC3339 offsets.
+Use repeated `--exclude-id FULL_ID` or `--exclude-range START_ID,END_ID` to avoid
+already inspected evidence without hiding the rest of a long session. Ranges
+must be forward within one source/session. These are explicit retrieval scopes,
+not privacy/trust filters. `--platform claude|pi|codex`, `--activity ID`, and
+`--activity-role child` constrain actual normalized metadata and remain in force
+on relaxed matching and context expansion. `--explain` reports effective scopes,
+not corpus-wide coverage. Command times/scopes apply to the invocation record;
+its paired output remains intact.
 
 ## Corpus and freshness, not routine integrity scans
 

@@ -39,6 +39,26 @@ These are available on commands that open the index:
 | `--preview-length N` | compact preview length, default 100 characters |
 | `--budget N` | output character cap, default 60000; `0` disables it |
 
+### Composable scopes (search/context/last/commands)
+
+```text
+--since TIME          inclusive RFC3339Nano lower bound, explicit offset/Z
+--until TIME          exclusive RFC3339Nano upper bound
+--exclude-id ID       exact full ID to skip (repeatable)
+--exclude-range A,B   inclusive forward chronological bounds in one source/session
+--platform KIND       recorded claude, pi or codex platform
+--activity ID         exact effective normalized activity ID
+--activity-role ROLE  start, response, terminal or child
+```
+
+Exclusions apply before limits and remain during relaxed matching/context
+expansion. There are at most 128 ID/range selectors, each ID at most 512 bytes.
+Time bounds intersect relative hours. Indexed times have millisecond precision;
+fractional thresholds round up to represented instants, so a valid narrow
+interval may return none. Missing platform/activity metadata does not match;
+these are not authorship, trust or privacy filters. On search/context,
+`--explain` reports the effective query mode, filters and excluded family seed.
+
 ### `last`
 
 ```text
@@ -67,8 +87,11 @@ command is `read`, which returns its context oldest first.
 --raw                 pass an FTS5 boolean expression through
 ```
 
-A current pi session is excluded by default when pi exposes `PI_SESSION_ID` or
-`PI_SESSION_FILE`. An explicit `--session` takes precedence.
+The current recorded conversation family is excluded by default when pi exposes
+`PI_SESSION_ID` or `PI_SESSION_FILE`. This includes known ancestors, siblings and
+completed descendants of a long-lived root; unrelated historical child work
+remains. Missing links are not inferred. `--include-current` restores the family;
+an explicit `--session` takes precedence over family exclusion.
 
 ### `read`
 
@@ -78,7 +101,37 @@ A current pi session is excluded by default when pi exposes `PI_SESSION_ID` or
 ```
 
 The target is always included, and neighbors never cross a session boundary.
-By default only prose is rendered; `--all` includes tool-only records.
+By default only prose is rendered; `--all` includes tool-only records. Bounded
+read modes cannot be combined with one another or positive neighbor context:
+
+```text
+--page-size N         exact single-message page in runes (1–100000; default 2000)
+--cursor TOKEN        continue a versioned page, with the same --all view
+--id ID               additional explicit ID, repeatable (32 total maximum)
+--through ID          inclusive last ID in one chronological source/session
+--limit N             range cap (1–1000; default 100)
+--source-version HASH expected source/view version for range continuation
+--branch              explicit recorded ancestry; --after must be 0
+--provenance          include compact indexed source addresses
+--verify-source       explicitly hash sources; implies provenance
+```
+
+Pages imply full exact normalized text, not previews; `--budget` can reduce the
+page size, while `--budget 0` does not remove the explicit page cap. Offsets are
+Unicode runes, not bytes or grapheme clusters. JSON pages reconstruct the chosen
+view exactly; readable text sanitizes controls. Cursors bind message, view,
+source and body digests and reject incompatible changes. A clipped ordinary
+full read returns `bodyRange` and a cursor; `omittedIds` names dropped messages.
+
+For ranges, complete any per-message cursors, then follow `range.nextId` with
+the same `--through` and returned `--source-version`. Source/view version tokens
+are opaque 64-hex identifiers, not necessarily the raw source hash. Scoped
+range reads do not reconstruct an active branch. Ancestor traversal reports
+root, bounds or missing/ambiguous/cyclic parent links rather than inventing
+lineage. A nonzero `bodyRange.offset` in full context means a match-centred
+fragment omitted a prefix; `restartCursor` starts at zero. `page.complete` only
+means the forward page stream is finished; the last page is not by itself the
+whole message.
 
 ### `sessions`
 
@@ -196,12 +249,14 @@ FTS matches; read/last use prefixes. Full bodies are never replaced by snippets.
 or the output budget prevents all selected results from being emitted.
 
 The budget covers message bodies, not metadata/JSON bytes or the separate
-context hit list. `total` is the returned count, not the total available matches.
+context metadata-only hit handles. Context bodies are returned only once, in
+`results`. `total` is the returned count, not the total available matches.
 The budget is applied to rendered output:
 
 - preview mode shortens previews to fit more results, down to a 40-character
   floor, before dropping results
-- full mode emits complete bodies in rank order until the budget is exhausted
+- full mode emits complete bodies in rank order until the budget is exhausted;
+  read/context reserve budget for selected evidence before incidental neighbors
 - `budget.dropped` counts dropped messages and `budget.shrunk` reports shortened
   previews
 
@@ -255,7 +310,11 @@ are `refresh=true` on reads and `POST /v1/refresh`. Bootstrap and a previously
 unindexed transcript-root profile also wait automatically.
 
 Refresh compares transcript mtime and size with the `files` table and re-reads
-only changed files. A changed transcript and its summaries/previews/tool links
+changed files or files missing required provenance metadata. A successful full
+scan of an accessible, unchanged root reconciles missing source rows across the
+active index/read models. Missing, replaced or failed roots do not mean approved
+deletion; session-scoped rebuilds do not sweep unrelated sources. This is not
+forensic erasure of SQLite remnants or independent backups. A changed transcript and its summaries/previews/tool links
 are replaced transactionally. `rebuild` forces this process for all or one session:
 
 ```bash

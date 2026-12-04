@@ -126,6 +126,15 @@
           },
           {
             "$ref": "#/components/parameters/Explain"
+          },
+          {
+            "$ref": "#/components/parameters/Platform"
+          },
+          {
+            "$ref": "#/components/parameters/ActivityID"
+          },
+          {
+            "$ref": "#/components/parameters/ActivityRole"
           }
         ],
         "responses": {
@@ -208,6 +217,15 @@
           },
           {
             "$ref": "#/components/parameters/ExcludeRange"
+          },
+          {
+            "$ref": "#/components/parameters/Platform"
+          },
+          {
+            "$ref": "#/components/parameters/ActivityID"
+          },
+          {
+            "$ref": "#/components/parameters/ActivityRole"
           }
         ],
         "responses": {
@@ -556,6 +574,15 @@
           },
           {
             "$ref": "#/components/parameters/Explain"
+          },
+          {
+            "$ref": "#/components/parameters/Platform"
+          },
+          {
+            "$ref": "#/components/parameters/ActivityID"
+          },
+          {
+            "$ref": "#/components/parameters/ActivityRole"
           }
         ],
         "responses": {
@@ -641,6 +668,15 @@
           },
           {
             "$ref": "#/components/parameters/ExcludeRange"
+          },
+          {
+            "$ref": "#/components/parameters/Platform"
+          },
+          {
+            "$ref": "#/components/parameters/ActivityID"
+          },
+          {
+            "$ref": "#/components/parameters/ActivityRole"
           }
         ],
         "responses": {
@@ -885,7 +921,8 @@
         "schema": {
           "type": "boolean",
           "default": false
-        }
+        },
+        "description": "Include the current recorded conversation family (ancestors, descendants and siblings); explicit session selection also bypasses family exclusion."
       },
       "Refresh": {
         "name": "refresh",
@@ -1036,7 +1073,7 @@
       "Since": {
         "name": "since",
         "in": "query",
-        "description": "Inclusive lower timestamp (RFC3339Nano, explicit offset or Z). Intersects with hours/window_hours.",
+        "description": "Inclusive lower timestamp (RFC3339Nano, explicit offset or Z). Intersects with hours/window_hours. Indexed times have millisecond precision; fractional thresholds round up to the first represented millisecond. Valid intervals with no represented instant return no rows.",
         "schema": {
           "type": "string",
           "format": "date-time"
@@ -1045,7 +1082,7 @@
       "Until": {
         "name": "until",
         "in": "query",
-        "description": "Exclusive upper timestamp (RFC3339Nano, explicit offset or Z).",
+        "description": "Exclusive upper timestamp (RFC3339Nano, explicit offset or Z). Indexed times have millisecond precision; fractional thresholds round up to the first represented millisecond. Valid intervals with no represented instant return no rows.",
         "schema": {
           "type": "string",
           "format": "date-time"
@@ -1089,6 +1126,43 @@
           "type": "boolean",
           "default": false
         }
+      },
+      "Platform": {
+        "name": "platform",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "claude",
+            "pi",
+            "codex"
+          ]
+        },
+        "description": "Recorded source platform. Unknown/unindexed metadata does not match; this is not an authorship or trust filter."
+      },
+      "ActivityID": {
+        "name": "activity",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "description": "Exact effective normalized activity ID displayed on the invocation/message; direct metadata takes precedence over child-session fallback."
+      },
+      "ActivityRole": {
+        "name": "activity_role",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "start",
+            "response",
+            "terminal",
+            "child"
+          ]
+        },
+        "description": "Effective recorded activity role, not a claim of human authorship. Filters apply before limits and during context expansion."
       }
     },
     "responses": {
@@ -2040,6 +2114,19 @@
           "perSession": {
             "type": "integer",
             "minimum": 0
+          },
+          "platform": {
+            "type": "string"
+          },
+          "activityId": {
+            "type": "string"
+          },
+          "activityRole": {
+            "type": "string"
+          },
+          "excludedSessionFamilyId": {
+            "type": "string",
+            "description": "Seed ID of the recorded connected conversation family excluded by default."
           }
         }
       }

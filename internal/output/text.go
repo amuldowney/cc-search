@@ -329,7 +329,11 @@ func writeExplanation(out *bytes.Buffer, explanation *SearchExplanation) {
 	writeLine(out, "Original query", explanation.Query)
 	writeLine(out, "Source CWD", explanation.SourceCWD)
 	writeLine(out, "Session", explanation.SessionID)
-	writeLine(out, "Excluded session", explanation.ExcludedSessionID)
+	writeOptionalLine(out, "Excluded session", explanation.ExcludedSessionID)
+	writeOptionalLine(out, "Excluded conversation family", explanation.ExcludedSessionFamilyID)
+	writeOptionalLine(out, "Platform", explanation.Platform)
+	writeOptionalLine(out, "Activity ID", explanation.ActivityID)
+	writeOptionalLine(out, "Activity role", explanation.ActivityRole)
 	writeLine(out, "Since (inclusive)", explanation.Since)
 	writeLine(out, "Until (exclusive)", explanation.Until)
 	if len(explanation.ExcludedIDs) > 0 {

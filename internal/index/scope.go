@@ -34,12 +34,15 @@ type QueryScope struct {
 	Until          *int64
 	ExcludedIDs    []string
 	ExcludedRanges []IDRange
+	Platform       string
+	ActivityID     string
+	ActivityRole   string
 	// A valid sub-millisecond interval may contain no stored millisecond.
 	emptyMillis bool
 }
 
 func (scope QueryScope) empty() bool {
-	return scope.Since == nil && scope.Until == nil && len(scope.ExcludedIDs) == 0 && len(scope.ExcludedRanges) == 0
+	return scope.Since == nil && scope.Until == nil && len(scope.ExcludedIDs) == 0 && len(scope.ExcludedRanges) == 0 && scope.Platform == "" && scope.ActivityID == "" && scope.ActivityRole == ""
 }
 
 // ParseQueryScope parses optional RFC3339Nano date strings and repeatable
@@ -113,7 +116,30 @@ func parseScopeTime(name, value string) (*int64, error) {
 	return &millis, nil
 }
 
+// WithSourceFilters adds recorded-metadata selectors, never authorship/trust
+// inference. Unknown platform/activity metadata does not match a requested filter.
+func (scope QueryScope) WithSourceFilters(platform, activityID, role string) (QueryScope, error) {
+	scope.Platform, scope.ActivityID, scope.ActivityRole = platform, activityID, role
+	if err := validateQueryScope(scope); err != nil {
+		return QueryScope{}, err
+	}
+	return scope, nil
+}
+
 func validateQueryScope(scope QueryScope) error {
+	switch scope.Platform {
+	case "", "claude", "pi", "codex":
+	default:
+		return fmt.Errorf("%w: platform must be claude, pi or codex", ErrInvalidScope)
+	}
+	switch scope.ActivityRole {
+	case "", "start", "response", "terminal", "child":
+	default:
+		return fmt.Errorf("%w: activity role must be start, response, terminal or child", ErrInvalidScope)
+	}
+	if len(scope.ActivityID) > maxScopeIDLength || (scope.ActivityID != "" && strings.TrimSpace(scope.ActivityID) == "") {
+		return fmt.Errorf("%w: invalid activity ID", ErrInvalidScope)
+	}
 	if len(scope.ExcludedIDs)+len(scope.ExcludedRanges) > MaxScopeSelectors {
 		return fmt.Errorf("%w: at most %d exclusion selectors are allowed", ErrInvalidScope, MaxScopeSelectors)
 	}
@@ -195,6 +221,18 @@ func (scope preparedScope) predicate(alias string) (string, []any) {
 	if scope.Until != nil {
 		conditions = append(conditions, alias+`.timestamp < ?`)
 		args = append(args, *scope.Until)
+	}
+	if scope.Platform != "" {
+		conditions = append(conditions, `EXISTS (SELECT 1 FROM file_evidence scopedFile WHERE scopedFile.path = `+alias+`.sourcePath AND scopedFile.platform = ?)`)
+		args = append(args, scope.Platform)
+	}
+	if scope.ActivityID != "" {
+		conditions = append(conditions, `(`+alias+`.activityId = ? OR (COALESCE(`+alias+`.activityId, '') = '' AND EXISTS (SELECT 1 FROM activities scopedActivity WHERE scopedActivity.childSessionPath = `+alias+`.sourcePath AND scopedActivity.activityId = ?)))`)
+		args = append(args, scope.ActivityID, scope.ActivityID)
+	}
+	if scope.ActivityRole != "" {
+		conditions = append(conditions, `COALESCE(NULLIF(`+alias+`.activityRole, ''), CASE WHEN EXISTS (SELECT 1 FROM activities scopedRole WHERE scopedRole.childSessionPath = `+alias+`.sourcePath) THEN 'child' ELSE '' END) = ?`)
+		args = append(args, scope.ActivityRole)
 	}
 	if len(scope.ExcludedIDs) > 0 {
 		placeholders := strings.TrimRight(strings.Repeat("?,", len(scope.ExcludedIDs)), ",")

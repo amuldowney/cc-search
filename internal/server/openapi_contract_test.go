@@ -80,6 +80,30 @@ func TestOpenAPIProvenanceAndBranchContract(t *testing.T) {
 	}
 }
 
+func TestOpenAPISourceScopeContract(t *testing.T) {
+	var d struct {
+		Paths map[string]map[string]struct {
+			Parameters []struct {
+				Ref string `json:"$ref"`
+			}
+		}
+	}
+	if err := json.Unmarshal(openAPIDocument, &d); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/v1/search", "/v1/context", "/v1/last", "/v1/commands"} {
+		refs := map[string]bool{}
+		for _, p := range d.Paths[path]["get"].Parameters {
+			refs[p.Ref] = true
+		}
+		for _, name := range []string{"Platform", "ActivityID", "ActivityRole"} {
+			if !refs["#/components/parameters/"+name] {
+				t.Errorf("%s missing %s", path, name)
+			}
+		}
+	}
+}
+
 func TestOpenAPIBoundedReadContract(t *testing.T) {
 	var d struct {
 		Paths map[string]map[string]struct {

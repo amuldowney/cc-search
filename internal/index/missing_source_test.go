@@ -93,10 +93,10 @@ func TestMissingTranscriptReconcilesAllIndexedProjections(t *testing.T) {
 				AND i.messageId = (SELECT id FROM messages WHERE entryId = 'survivor-call')`).Scan(&survivorLinks); err != nil || survivorLinks != 1 {
 				t.Errorf("shared-session survivor tool link count = %d, err=%v; want 1", survivorLinks, err)
 			}
-			for _, table := range []string{"messages", "sessions", "source_projections", "files"} {
+			for _, table := range []string{"messages", "sessions", "source_projections", "files", "file_evidence", "source_records"} {
 				var count int
 				column := "sourcePath"
-				if table == "files" {
+				if table == "files" || table == "file_evidence" {
 					column = "path"
 				}
 				query := fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s = ?`, table, column)

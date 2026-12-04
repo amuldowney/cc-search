@@ -76,6 +76,7 @@ type retrievalFlags struct {
 	cwd                                            string
 	hours, windowHours, windowMessages, perSession int
 	reduceNoise                                    bool
+	platform, activityID, activityRole             string
 	sinceText, untilText                           string
 	sinceSet, untilSet                             bool
 	excludedIDs, excludedRanges                    []string
@@ -85,6 +86,18 @@ type retrievalFlags struct {
 func newRetrievalFlags(f *commonFlags, relevance bool) *retrievalFlags {
 	q := &retrievalFlags{}
 	f.set.StringVar(&q.cwd, "cwd", "", "exact session working-directory filter")
+	sourceFlag := func(name, usage string, target *string) {
+		f.set.Func(name, usage, func(value string) error {
+			if f.visited(name) {
+				return fmt.Errorf("--%s may be specified only once", name)
+			}
+			*target = value
+			return nil
+		})
+	}
+	sourceFlag("platform", "recorded platform: claude, pi or codex", &q.platform)
+	sourceFlag("activity", "effective recorded activity ID", &q.activityID)
+	sourceFlag("activity-role", "effective recorded activity role: start, response, terminal or child", &q.activityRole)
 	f.set.Func("since", "inclusive RFC3339Nano lower timestamp with explicit offset/Z", func(value string) error {
 		if q.sinceSet {
 			return fmt.Errorf("--since may be specified only once")
@@ -141,7 +154,15 @@ func (q *retrievalFlags) resolve(f *commonFlags) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", errUsage, err)
 	}
-	q.scope = scope
+	for _, option := range []struct{ name, value string }{{"platform", q.platform}, {"activity", q.activityID}, {"activity-role", q.activityRole}} {
+		if f.visited(option.name) && option.value == "" {
+			return fmt.Errorf("%w: --%s requires a value", errUsage, option.name)
+		}
+	}
+	q.scope, err = scope.WithSourceFilters(q.platform, q.activityID, q.activityRole)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errUsage, err)
+	}
 	return nil
 }
 
@@ -173,7 +194,8 @@ func searchExplanation(query string, raw, any, relaxed bool, cwd, session, exclu
 	}
 	return &output.SearchExplanation{
 		Query: query, Mode: mode, Any: any, EffectiveMode: effectiveMode, Relaxed: relaxed,
-		SourceCWD: cwd, SessionID: session, ExcludedSessionID: excludedSession,
+		SourceCWD: cwd, SessionID: session, ExcludedSessionFamilyID: excludedSession,
+		Platform: scope.Platform, ActivityID: scope.ActivityID, ActivityRole: scope.ActivityRole,
 		Since: formatMillis(scope.Since), Until: formatMillis(scope.Until),
 		ExcludedIDs: append([]string(nil), scope.ExcludedIDs...), ExcludedRanges: ranges,
 		WindowHours: windowHours, WindowMessages: windowMessages, PerSession: perSession,

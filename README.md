@@ -169,6 +169,12 @@ activity metadata. `--include-current` restores the family, and an explicit
 
 - `--cwd PATH`: exact recorded working directory on search, context, last,
   commands and sessions. Worktrees/workspace roots can have different cwd.
+- `--platform claude|pi|codex`, `--activity ID`, and
+  `--activity-role start|response|terminal|child`: recorded metadata filters on
+  search/context/last/commands. Activity selectors match the effective ID/role
+  displayed on a message; missing metadata does not match. They do not infer
+  human authorship or establish trust. API names are `platform`, `activity`, and
+  `activity_role`; filters remain in force on relaxed matching and expansion.
 - `--per-session N`: opt-in cap for search/context, applied before the total
   limit, so one long session cannot crowd out others (`0` = no cap).
 - `--reduce-noise`: opt-in demotion of likely copied skill documents and

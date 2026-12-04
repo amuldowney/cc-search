@@ -50,9 +50,9 @@ func TestSkillExamples(t *testing.T) {
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	fixture := fmt.Sprintf(`{"type":"session","id":"session-a","cwd":%q,"timestamp":%q}
-{"type":"message","id":"message-long-id","timestamp":%q,"message":{"role":"user","content":"deployment decision: preserve snapshots for wireguard authentication"}}
-{"type":"message","id":"tool-call","timestamp":%q,"message":{"role":"assistant","content":[{"type":"toolCall","id":"t1","name":"bash","arguments":{"command":"docker compose up"}}]}}
-{"type":"message","id":"tool-result","timestamp":%q,"message":{"role":"toolResult","toolCallId":"t1","toolName":"bash","content":[{"type":"text","text":"no such table: messages"}]}}
+{"type":"message","id":"message-long-id","parentId":null,"timestamp":%q,"message":{"role":"user","content":"deployment decision: preserve snapshots for wireguard authentication"}}
+{"type":"message","id":"tool-call","parentId":"message-long-id","timestamp":%q,"message":{"role":"assistant","content":[{"type":"toolCall","id":"t1","name":"bash","arguments":{"command":"docker compose up"}}]}}
+{"type":"message","id":"tool-result","parentId":"tool-call","timestamp":%q,"message":{"role":"toolResult","toolCallId":"t1","toolName":"bash","content":[{"type":"text","text":"no such table: messages"}]}}
 `, root, now, now, now, now)
 	if err := os.WriteFile(filepath.Join(transcripts, "fixture.jsonl"), []byte(fixture), 0600); err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestSkillExamples(t *testing.T) {
 				t.Fatalf("empty example output: %s", script)
 			}
 			switch example[1] {
-			case "survey", "read-hit", "read-context", "recent", "project", "decision", "bundle":
+			case "survey", "read-hit", "read-context", "recent", "project", "decision", "bundle", "page", "provenance", "scope":
 				if !strings.Contains(string(out), "session-a:message-long-id") {
 					t.Fatalf("example lost full message ID or found no hit: %s", out)
 				}

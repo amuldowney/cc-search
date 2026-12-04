@@ -163,21 +163,25 @@ type ContextResult struct {
 // SearchExplanation reports the caller-selected query scope; it does not claim
 // complete corpus coverage or a count beyond results returned in this response.
 type SearchExplanation struct {
-	Query             string   `json:"query"`
-	Mode              string   `json:"mode"`
-	Any               bool     `json:"any"`
-	EffectiveMode     string   `json:"effectiveMode"`
-	Relaxed           bool     `json:"relaxed"`
-	SourceCWD         string   `json:"sourceCwd"`
-	SessionID         string   `json:"sessionId"`
-	ExcludedSessionID string   `json:"excludedSessionId,omitempty"`
-	Since             string   `json:"since,omitempty"`
-	Until             string   `json:"until,omitempty"`
-	ExcludedIDs       []string `json:"excludedIds,omitempty"`
-	ExcludedRanges    []string `json:"excludedRanges,omitempty"`
-	WindowHours       int      `json:"windowHours,omitempty"`
-	WindowMessages    int      `json:"windowMessages,omitempty"`
-	PerSession        int      `json:"perSession,omitempty"`
+	Query                   string   `json:"query"`
+	Mode                    string   `json:"mode"`
+	Any                     bool     `json:"any"`
+	EffectiveMode           string   `json:"effectiveMode"`
+	Relaxed                 bool     `json:"relaxed"`
+	SourceCWD               string   `json:"sourceCwd"`
+	SessionID               string   `json:"sessionId"`
+	ExcludedSessionID       string   `json:"excludedSessionId,omitempty"`
+	ExcludedSessionFamilyID string   `json:"excludedSessionFamilyId,omitempty"`
+	Platform                string   `json:"platform,omitempty"`
+	ActivityID              string   `json:"activityId,omitempty"`
+	ActivityRole            string   `json:"activityRole,omitempty"`
+	Since                   string   `json:"since,omitempty"`
+	Until                   string   `json:"until,omitempty"`
+	ExcludedIDs             []string `json:"excludedIds,omitempty"`
+	ExcludedRanges          []string `json:"excludedRanges,omitempty"`
+	WindowHours             int      `json:"windowHours,omitempty"`
+	WindowMessages          int      `json:"windowMessages,omitempty"`
+	PerSession              int      `json:"perSession,omitempty"`
 }
 
 // InfoResponse reports index and executable diagnostics.
