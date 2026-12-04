@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 	"unicode"
+
+	"github.com/amuldowney/cc-search/internal/transcript"
 )
 
 // WriteText renders supported search responses as readable plain text. Other
@@ -70,6 +72,13 @@ func WriteText(w io.Writer, value any) error {
 
 func renderResponse(out *bytes.Buffer, response Response) error {
 	writeSearchNotices(out, response.Relaxed, response.Truncated, response.Budget)
+	if response.Navigation != nil {
+		fmt.Fprintf(out, "Navigation: %s (%s), work %d/%d", response.Navigation.Mode, response.Navigation.Status, response.Navigation.Work, response.Navigation.WorkBound)
+		if response.Navigation.WorkLimitReached {
+			out.WriteString("; work limit reached")
+		}
+		out.WriteByte('\n')
+	}
 	fmt.Fprintf(out, "Results (%d):\n", len(response.Results))
 	if len(response.Results) == 0 {
 		out.WriteString("  None\n")
@@ -155,6 +164,9 @@ func renderResult(out *bytes.Buffer, result Result) {
 	if result.ChildSessionID != "" {
 		writeLine(out, "Child session ID", result.ChildSessionID)
 	}
+	if result.Provenance != nil {
+		renderProvenance(out, result.Provenance)
+	}
 	if result.CharCount > 0 {
 		fmt.Fprintf(out, "Character count: %d\n", result.CharCount)
 	}
@@ -165,6 +177,21 @@ func renderResult(out *bytes.Buffer, result Result) {
 	} else {
 		out.WriteString("Body: (empty)\n")
 	}
+}
+
+func renderProvenance(out *bytes.Buffer, provenance *transcript.Provenance) {
+	writeLine(out, "Source platform", provenance.Platform)
+	writeLine(out, "Source path", provenance.SourcePath)
+	fmt.Fprintf(out, "Source line: %d\n", provenance.Line)
+	writeLine(out, "Entry ID", provenance.EntryID)
+	if provenance.ParentEntryID != "" {
+		writeLine(out, "Parent entry ID", provenance.ParentEntryID)
+	}
+	writeLine(out, "Source SHA-256", provenance.SourceSHA256)
+	writeLine(out, "Record SHA-256", provenance.RecordSHA256)
+	writeLine(out, "Record type", provenance.RecordType)
+	writeLine(out, "Coverage", provenance.Coverage)
+	writeLine(out, "Source status", provenance.Status)
 }
 
 func renderCommands(out *bytes.Buffer, response CommandsResponse) error {

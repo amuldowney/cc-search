@@ -161,3 +161,68 @@ func TestAPIRetrievalControls(t *testing.T) {
 		})
 	}
 }
+
+func TestAPIProvenanceAndBranchRead(t *testing.T) {
+	root := t.TempDir()
+	body := strings.Join([]string{
+		`{"type":"message","id":"root","parentId":null,"timestamp":"2026-12-04T00:00:00Z","message":{"role":"user","content":"branch root"}}`,
+		`{"type":"message","id":"sibling","parentId":"root","timestamp":"2026-12-04T00:00:00Z","message":{"role":"assistant","content":"branch sibling"}}`,
+		`{"type":"message","id":"target","parentId":"root","timestamp":"2026-12-04T00:00:00Z","message":{"role":"assistant","content":"branch target"}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(root, "session.jsonl"), []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	api, err := New(Config{IndexPath: filepath.Join(t.TempDir(), "index.db"), TranscriptDirs: []string{root}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer api.Close()
+
+	w := httptest.NewRecorder()
+	api.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/v1/read?id=target&branch=true&before=5&verify_source=true", nil))
+	if w.Code != 200 {
+		t.Fatalf("branch read status=%d body=%s", w.Code, w.Body.String())
+	}
+	var branch struct {
+		Results []struct {
+			ID         string `json:"id"`
+			Provenance struct {
+				Status string `json:"status"`
+			} `json:"provenance"`
+		} `json:"results"`
+		Navigation struct {
+			Mode   string `json:"mode"`
+			Status string `json:"status"`
+		} `json:"navigation"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &branch); err != nil {
+		t.Fatal(err)
+	}
+	if len(branch.Results) != 2 || branch.Results[0].ID != "root" || branch.Results[1].ID != "target" ||
+		branch.Navigation.Mode != "ancestry" || branch.Navigation.Status != "root" ||
+		branch.Results[0].Provenance.Status != "verified" {
+		t.Fatalf("branch response = %+v", branch)
+	}
+
+	w = httptest.NewRecorder()
+	api.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/v1/read?id=target&branch=true&after=1", nil))
+	if w.Code != 400 {
+		t.Fatalf("positive after in branch mode status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	w = httptest.NewRecorder()
+	api.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/v1/context?pattern=target&include_current=true&before=0&after=0&provenance=true", nil))
+	if w.Code != 200 {
+		t.Fatalf("context provenance status=%d body=%s", w.Code, w.Body.String())
+	}
+	var context struct {
+		Hits    []map[string]json.RawMessage `json:"hits"`
+		Results []map[string]json.RawMessage `json:"results"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &context); err != nil {
+		t.Fatal(err)
+	}
+	if len(context.Hits) != 1 || len(context.Results) != 1 || context.Hits[0]["provenance"] == nil || context.Results[0]["provenance"] == nil {
+		t.Fatalf("context omitted provenance: %s", w.Body.String())
+	}
+}

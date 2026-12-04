@@ -425,7 +425,7 @@ func migrateCommandSearch(db *sql.DB) error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version == schemaVersion {
+	if version == 9 {
 		return nil
 	}
 	if version != 8 {

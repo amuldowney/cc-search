@@ -233,7 +233,7 @@ func TestOpenMigratesV8CommandIndexAdditively(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v8Schema := strings.TrimSuffix(schema, commandSearchSchema)
+	v8Schema := strings.TrimSuffix(strings.TrimSuffix(schema, provenanceSchema), commandSearchSchema)
 	if _, err := legacy.Exec(v8Schema); err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +315,7 @@ func TestOpenMigratesV8CommandIndexAdditively(t *testing.T) {
 	if err := snapshot.QueryRow(`SELECT count(*) FROM messages_fts WHERE messages_fts MATCH 'deployed'`).Scan(&snapshotFTSHits); err != nil {
 		t.Fatal(err)
 	}
-	if version != 9 || rowID != 77 || refreshCount != 1 || ftsHits != oldFTSHits || len(commands) != 1 || commands[0].Output != "paired legacy output" || snapshotRowID != 77 || snapshotFTSHits != oldFTSHits {
+	if version != 10 || rowID != 77 || refreshCount != 1 || ftsHits != oldFTSHits || len(commands) != 1 || commands[0].Output != "paired legacy output" || snapshotRowID != 77 || snapshotFTSHits != oldFTSHits {
 		t.Fatalf("v8 migration version=%d rowid=%d refresh=%d FTS=%d/%d commands=%+v snapshot=%d FTS=%d", version, rowID, refreshCount, ftsHits, oldFTSHits, commands, snapshotRowID, snapshotFTSHits)
 	}
 }
@@ -326,7 +326,7 @@ func TestCommandSearchMigrationRollsBackOnSchemaConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(strings.TrimSuffix(schema, commandSearchSchema)); err != nil {
+	if _, err := db.Exec(strings.TrimSuffix(strings.TrimSuffix(schema, provenanceSchema), commandSearchSchema)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`CREATE TABLE command_search_content(invocationId INTEGER PRIMARY KEY, arguments TEXT NOT NULL); PRAGMA user_version=8`); err != nil {

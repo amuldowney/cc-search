@@ -12,29 +12,40 @@ import (
 
 // Result is one message as it appears in CLI output.
 type Result struct {
-	ID               string `json:"id"`
-	SessionID        string `json:"sessionId"`
-	Timestamp        string `json:"timestamp"`
-	Type             string `json:"type"`
-	ActivityID       string `json:"activityId,omitempty"`
-	ActivityRole     string `json:"activityRole,omitempty"`
-	ParentActivityID string `json:"parentActivityId,omitempty"`
-	ParentSessionID  string `json:"parentSessionId,omitempty"`
-	ChildSessionID   string `json:"childSessionId,omitempty"`
-	Preview          string `json:"preview,omitempty"`
-	Content          string `json:"content,omitempty"`
-	CharCount        int    `json:"charCount"`
+	ID               string                 `json:"id"`
+	SessionID        string                 `json:"sessionId"`
+	Timestamp        string                 `json:"timestamp"`
+	Type             string                 `json:"type"`
+	ActivityID       string                 `json:"activityId,omitempty"`
+	ActivityRole     string                 `json:"activityRole,omitempty"`
+	ParentActivityID string                 `json:"parentActivityId,omitempty"`
+	ParentSessionID  string                 `json:"parentSessionId,omitempty"`
+	ChildSessionID   string                 `json:"childSessionId,omitempty"`
+	Provenance       *transcript.Provenance `json:"provenance,omitempty"`
+	Preview          string                 `json:"preview,omitempty"`
+	Content          string                 `json:"content,omitempty"`
+	CharCount        int                    `json:"charCount"`
 }
 
 // Response is the top-level JSON document.
 type Response struct {
-	Results   []Result `json:"results"`
-	Total     int      `json:"total"`
-	Truncated bool     `json:"truncated"`
+	Results    []Result    `json:"results"`
+	Total      int         `json:"total"`
+	Truncated  bool        `json:"truncated"`
+	Navigation *Navigation `json:"navigation,omitempty"`
 	// Relaxed reports that no message contained every term, so the search fell
 	// back to matching any of them. These are related hits, not exact ones.
 	Relaxed bool   `json:"relaxed"`
 	Budget  Budget `json:"budget"`
+}
+
+// Navigation is included only for explicit branch reads.
+type Navigation struct {
+	Mode             string `json:"mode"`
+	Status           string `json:"status"`
+	Work             int    `json:"work"`
+	WorkBound        int    `json:"workBound"`
+	WorkLimitReached bool   `json:"workLimitReached,omitempty"`
 }
 
 // SessionsResponse is the browse result for the sessions command.
@@ -262,6 +273,7 @@ func Format(msgs []transcript.Message, opts Options) Response {
 			ParentActivityID: m.ParentActivityID,
 			ParentSessionID:  m.ParentSessionID,
 			ChildSessionID:   m.ChildSessionID,
+			Provenance:       m.Provenance,
 			CharCount:        m.CharCount,
 		}
 		if opts.UseProse {

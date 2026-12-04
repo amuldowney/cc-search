@@ -60,7 +60,8 @@ commands:
   last [N] [--hours H] [--session ID] [--type TYPE]
                                         most recent messages (default N=10)
   search PATTERN [options]              full-text search across transcripts
-  read ID [--before N] [--after N]      one message plus its neighbours
+  read ID [--before N] [--after N] [--branch]
+                                        one message plus chronological or parent context
   sessions [QUERY] [options]             browse sessions to resume
   activities [options]                   inspect subagent activity records
   activity ID [--full]                  inspect one subagent activity
@@ -89,8 +90,10 @@ search options:
                         (OR, NOT, NEAR, parens, "quoted phrases")
 
 read options:
-  --before N            messages of context before it (default 5)
-  --after N             messages of context after it (default 5)
+  --before N            messages before it (default 5; ancestors in branch mode)
+  --after N             messages after it (default 5; branch mode defaults to 0)
+  --branch               follow recorded parents, never timestamp neighbors
+  Positive --after is invalid in branch mode; descendants are not recorded.
   Copy the full ID from search (Pi session prefixes alone are ambiguous).
 
 sessions options:
@@ -142,6 +145,8 @@ output options:
                         what was actually said)
   --preview-length N    preview size in characters (default 100)
   --full                include the complete message content
+  --provenance           include indexed source locators (last/search/read/context)
+  --verify-source        hash source files and verify locators (implies --provenance)
   --budget N            cap total output characters (default 60000, 0 = off)
   --index PATH          index database to use
   --transcripts DIR     transcript directory to index
@@ -368,6 +373,7 @@ func openIndexMode(cfg Config, stderr io.Writer, reportMissing bool) (*index.DB,
 func runLast(args []string, cfg Config, stdout, stderr io.Writer) (err error) {
 	f := newFlagSet("last", stderr)
 	q := newRetrievalFlags(f, false)
+	provenance := newProvenanceFlags(f)
 	limit := f.set.Int("limit", 0, "maximum messages (alias for positional N; 0 = unlimited)")
 	msgType := f.set.String("type", "", "restrict to a message type")
 
@@ -414,11 +420,15 @@ func runLast(args []string, cfg Config, stdout, stderr io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
+	if err := provenance.annotate(db, msgs); err != nil {
+		return err
+	}
 	return f.emit(stdout, stderr, msgs, f.outputOptions(false))
 }
 
 func runSearch(args []string, cfg Config, stdout, stderr io.Writer) (err error) {
 	f := newFlagSet("search", stderr)
+	provenance := newProvenanceFlags(f)
 	limit := f.set.Int("limit", index.DefaultSearchLimit, "maximum results returned (0 = unlimited)")
 	q := newRetrievalFlags(f, true)
 	msgType := f.set.String("type", "", "restrict to a message type")
@@ -510,6 +520,9 @@ func runSearch(args []string, cfg Config, stdout, stderr io.Writer) (err error) 
 	if relaxed {
 		fmt.Fprintf(stderr, "cc-search: no message contained every term; relaxed to any "+
 			"term (%d results). These are related, not exact.\n", len(msgs))
+	}
+	if err := provenance.annotate(db, msgs); err != nil {
+		return err
 	}
 
 	opts := f.outputOptions(truncated)
@@ -631,6 +644,7 @@ func runActivity(args []string, cfg Config, stdout, stderr io.Writer) (err error
 func runContext(args []string, cfg Config, stdout, stderr io.Writer) (err error) {
 	f := newFlagSet("context", stderr)
 	q := newRetrievalFlags(f, true)
+	provenance := newProvenanceFlags(f)
 	hits := f.set.Int("hits", defaultContextHits, "number of search hits to expand")
 	before := f.set.Int("before", 3, "messages before each hit")
 	after := f.set.Int("after", 8, "messages after each hit")
@@ -719,6 +733,12 @@ func runContext(args []string, cfg Config, stdout, stderr io.Writer) (err error)
 		item.Message.SearchPreview = previews[item.Message.ID]
 		contextMessages = append(contextMessages, item.Message)
 		links[item.Message.ID] = item.HitIDs
+	}
+	if err := provenance.annotate(db, selected); err != nil {
+		return err
+	}
+	if err := provenance.annotate(db, contextMessages); err != nil {
+		return err
 	}
 	contextOptions := f.outputOptions(truncated)
 	contextOptions.Relaxed = relaxed
@@ -1226,8 +1246,12 @@ func currentSessionID() string {
 	return name
 }
 
-func (f *commonFlags) emit(stdout, stderr io.Writer, msgs []transcript.Message, opts output.Options) error {
-	return f.emitResponse(stdout, stderr, output.Format(msgs, opts), len(msgs))
+func (f *commonFlags) emit(stdout, stderr io.Writer, msgs []transcript.Message, opts output.Options, navigation ...*output.Navigation) error {
+	resp := output.Format(msgs, opts)
+	if len(navigation) > 0 {
+		resp.Navigation = navigation[0]
+	}
+	return f.emitResponse(stdout, stderr, resp, len(msgs))
 }
 
 func (f *commonFlags) emitResponse(stdout, stderr io.Writer, resp output.Response, count int) error {
@@ -1248,6 +1272,8 @@ func runRead(args []string, cfg Config, stdout, stderr io.Writer) (err error) {
 	f := newFlagSet("read", stderr)
 	before := f.set.Int("before", defaultReadContext, "messages of context before")
 	after := f.set.Int("after", defaultReadContext, "messages of context after")
+	branch := f.set.Bool("branch", false, "follow recorded parents instead of chronological neighbors")
+	provenance := newProvenanceFlags(f)
 
 	if len(args) == 0 {
 		return fmt.Errorf("%w: read needs a message id", errUsage)
@@ -1263,6 +1289,12 @@ func runRead(args []string, cfg Config, stdout, stderr io.Writer) (err error) {
 	if f.set.NArg() > 0 {
 		return fmt.Errorf("%w: unexpected argument %q", errUsage, f.set.Arg(0))
 	}
+	if *branch && f.visited("after") && *after > 0 {
+		return fmt.Errorf("%w: --after must be 0 in branch mode; no active descendant branch is recorded", errUsage)
+	}
+	if *branch {
+		*after = 0
+	}
 
 	cfg = f.resolve(cfg)
 	db, err := openReadIndex(cfg, stderr)
@@ -1271,9 +1303,27 @@ func runRead(args []string, cfg Config, stdout, stderr io.Writer) (err error) {
 	}
 	defer func() { err = errors.Join(err, closeIndex(db)) }()
 
-	msgs, err := db.Around(id, *before, *after, !f.all)
-	if err != nil {
+	var msgs []transcript.Message
+	var navigation *output.Navigation
+	if *branch {
+		var branchNavigation index.BranchNavigation
+		msgs, branchNavigation, err = db.ReadBranch(id, *before, !f.all)
+		if err != nil {
+			return err
+		}
+		navigation = &output.Navigation{Mode: branchNavigation.Mode, Status: branchNavigation.Status,
+			Work: branchNavigation.Work, WorkBound: branchNavigation.WorkBound,
+			WorkLimitReached: branchNavigation.WorkLimitReached}
+	} else {
+		msgs, err = db.Around(id, *before, *after, !f.all)
+		if err != nil {
+			return err
+		}
+	}
+	if err := provenance.annotate(db, msgs); err != nil {
 		return err
 	}
-	return f.emitResponse(stdout, stderr, output.FormatFocused(msgs, f.outputOptions(false), []string{id}), len(msgs))
+	response := output.FormatFocused(msgs, f.outputOptions(false), []string{id})
+	response.Navigation = navigation
+	return f.emitResponse(stdout, stderr, response, len(msgs))
 }

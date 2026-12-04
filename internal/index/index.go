@@ -25,9 +25,9 @@ import (
 	"github.com/amuldowney/cc-search/internal/transcript"
 )
 
-// schemaVersion is bumped whenever the tables change. Versions 7 and 8 can be
-// upgraded through additive read-projection and command-search migrations.
-const schemaVersion = 9
+// schemaVersion is bumped whenever the tables change. Versions 7 through 9
+// upgrade through additive read-projection, command-search, and evidence migrations.
+const schemaVersion = 10
 
 // SchemaVersion is the current derived-index schema version.
 const SchemaVersion = schemaVersion
@@ -134,7 +134,7 @@ CREATE TABLE IF NOT EXISTS files (
   mtime INTEGER,
   size  INTEGER
 );
-` + projectionSchema + commandSearchSchema
+` + projectionSchema + commandSearchSchema + provenanceSchema
 
 // DB is an open index database.
 type DB struct {
@@ -276,7 +276,7 @@ func open(path string) (*DB, error) {
 		handle.Close()
 		return nil, fmt.Errorf("check schema contents: %w", err)
 	}
-	if version != schemaVersion && version != 7 && version != 8 && !empty {
+	if version != schemaVersion && version != 7 && version != 8 && version != 9 && !empty {
 		handle.Close()
 		if version > schemaVersion {
 			return nil, fmt.Errorf("%w: index has schema version %d, but this binary supports %d; deploy a newer cc-search",
@@ -309,6 +309,13 @@ func open(path string) (*DB, error) {
 		if err := migrateCommandSearch(handle); err != nil {
 			handle.Close()
 			return nil, fmt.Errorf("migrate command search: %w", err)
+		}
+		version = 9
+	}
+	if version == 9 && !empty {
+		if err := migrateProvenance(handle); err != nil {
+			handle.Close()
+			return nil, fmt.Errorf("migrate provenance: %w", err)
 		}
 	}
 	if empty {
@@ -658,7 +665,14 @@ func (d *DB) changed(path string, info os.FileInfo) bool {
 	if err != nil {
 		return true
 	}
-	return mtime != info.ModTime().UnixMilli() || size != info.Size()
+	if mtime != info.ModTime().UnixMilli() || size != info.Size() {
+		return true
+	}
+	var evidence int
+	if err := d.sql.QueryRow(`SELECT count(*) FROM file_evidence WHERE path = ?`, path).Scan(&evidence); err != nil || evidence == 0 {
+		return true
+	}
+	return false
 }
 
 // indexFile replaces every indexed message for one session with the current
@@ -675,7 +689,6 @@ func (d *DB) indexFile(path, session string, info os.FileInfo) (int, error) {
 	// filenames include a timestamp (<timestamp>_<uuid>), while its messages
 	// use the bare UUID from the session header. Codex may store the same JSONL
 	// as a zstd-compressed .jsonl.zst file.
-	scanner := bufio.NewScanner(file)
 	// Keep the established bound for ordinary transcripts. Compressed Codex
 	// rollouts commonly contain larger tool-output records, so give those a
 	// larger (still bounded) limit.
@@ -683,14 +696,31 @@ func (d *DB) indexFile(path, session string, info os.FileInfo) (int, error) {
 	if strings.HasSuffix(path, ".jsonl.zst") {
 		maxLineSize = 64 * 1024 * 1024
 	}
+	sourceHash := sha256.New()
+	scanner := bufio.NewScanner(io.TeeReader(file, sourceHash))
 	scanner.Buffer(make([]byte, 0, 64*1024), maxLineSize)
+	scanner.Split(scanLinePreservingCarriageReturn)
 	parser := new(transcript.Parser)
 	messages := []transcript.Message{}
+	messageLines := []int{}
+	sourceRecords := []transcript.RecordEvidence{}
+	lineNumber := 0
 	for scanner.Scan() {
-		msg, ok := parser.ParseLine(scanner.Bytes())
+		lineNumber++
+		rawLine := scanner.Bytes()
+		msg, ok := parser.ParseLine(rawLine)
+		sourceRecords = append(sourceRecords, parser.LastRecordEvidence())
 		if !ok {
 			continue
 		}
+		if msg.Provenance == nil {
+			msg.Provenance = &transcript.Provenance{}
+		}
+		msg.Provenance.SourcePath = path
+		msg.Provenance.Line = lineNumber
+		msg.Provenance.EntryID = msg.EntryID
+		msg.Provenance.RecordSHA256 = sourceRecords[len(sourceRecords)-1].RecordSHA256
+		msg.Provenance.Coverage = transcript.ProvenanceCoverage
 		rawSessionID := msg.SessionID
 		if msg.SessionID == "" {
 			msg.SessionID = session
@@ -704,12 +734,18 @@ func (d *DB) indexFile(path, session string, info os.FileInfo) (int, error) {
 			msg.ID = rawSessionID + ":" + msg.ID
 		}
 		messages = append(messages, msg)
+		messageLines = append(messageLines, lineNumber)
 	}
 	if err := scanner.Err(); err != nil {
 		return 0, fmt.Errorf("scan %s: %w", path, err)
 	}
 	if err := d.ensureUniqueMessageIDs(messages, path); err != nil {
 		return 0, err
+	}
+	sourceSHA256 := hex.EncodeToString(sourceHash.Sum(nil))
+	for i := range messages {
+		messages[i].Provenance.SourceSHA256 = sourceSHA256
+		messages[i].Provenance.Platform = parser.Platform()
 	}
 	linkActivityParents(messages, parser.ActivityEvents())
 	tx, err := d.sql.Begin()
@@ -853,6 +889,51 @@ func (d *DB) indexFile(path, session string, info os.FileInfo) (int, error) {
 		}
 	}
 
+	lineToMessage := make(map[int]string, len(messages))
+	for i, msg := range messages {
+		lineToMessage[messageLines[i]] = msg.ID
+	}
+	recordInsert, err := tx.Prepare(`INSERT INTO source_records
+		(sourcePath, line, entryId, parentEntryId, parentKnown, recordType, recordSHA256, messageID)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return 0, err
+	}
+	for i, record := range sourceRecords {
+		var entryID, parentID, messageID any
+		if record.EntryID != "" {
+			entryID = record.EntryID
+		}
+		if record.ParentKnown {
+			parentID = record.ParentEntryID
+		}
+		if id := lineToMessage[i+1]; id != "" {
+			messageID = id
+		}
+		if _, err := recordInsert.Exec(path, i+1, entryID, parentID, record.ParentKnown, record.RecordType, record.RecordSHA256, messageID); err != nil {
+			recordInsert.Close()
+			return 0, err
+		}
+	}
+	if err := recordInsert.Close(); err != nil {
+		return 0, err
+	}
+	platform := parser.Platform()
+	if platform == "" {
+		for _, record := range sourceRecords {
+			if record.Platform != "" {
+				platform = record.Platform
+				break
+			}
+		}
+	}
+	if _, err := tx.Exec(`INSERT INTO file_evidence(path, sourceSHA256, platform, coverage)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT(path) DO UPDATE SET sourceSHA256=excluded.sourceSHA256,
+			platform=excluded.platform, coverage=excluded.coverage`, path, sourceSHA256, platform, transcript.ProvenanceCoverage); err != nil {
+		return 0, err
+	}
+
 	if err := refreshSourceProjection(tx, path); err != nil {
 		return 0, err
 	}
@@ -926,6 +1007,8 @@ func messagePathSuffix(path string) string {
 
 func deleteTranscriptRows(tx *sql.Tx, path string) error {
 	for _, statement := range []string{
+		`DELETE FROM source_records WHERE sourcePath = ?`,
+		`DELETE FROM file_evidence WHERE path = ?`,
 		`UPDATE tool_results SET invocationId = NULL WHERE invocationId IN
 			(SELECT invocationId FROM tool_invocations WHERE messageId IN (SELECT id FROM messages WHERE sourcePath = ?))`,
 		`DELETE FROM tool_results WHERE messageId IN (SELECT id FROM messages WHERE sourcePath = ?)`,

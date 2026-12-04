@@ -8,6 +8,31 @@ import (
 	"github.com/amuldowney/cc-search/internal/transcript"
 )
 
+func TestOptionalEvidenceIsOmittedByDefault(t *testing.T) {
+	response := Format([]transcript.Message{{ID: "ordinary", SessionID: "s", Timestamp: 1, Type: "user", Content: "body", CharCount: 4}}, Options{})
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var value map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &value); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := value["navigation"]; ok {
+		t.Fatalf("default response included navigation: %s", encoded)
+	}
+	var results []map[string]json.RawMessage
+	if err := json.Unmarshal(value["results"], &results); err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("results = %s", value["results"])
+	}
+	if _, ok := results[0]["provenance"]; ok {
+		t.Fatalf("default result included provenance: %s", value["results"])
+	}
+}
+
 func TestFormatRendersMessageFields(t *testing.T) {
 	msgs := []transcript.Message{{
 		ID:        "msg_01ABC",

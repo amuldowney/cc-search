@@ -40,6 +40,46 @@ func TestOpenAPIRefreshAndSearchDefaults(t *testing.T) {
 	}
 }
 
+func TestOpenAPIProvenanceAndBranchContract(t *testing.T) {
+	var document struct {
+		Paths map[string]map[string]struct {
+			Parameters []struct {
+				Ref string `json:"$ref"`
+			}
+		}
+		Components struct {
+			Schemas map[string]json.RawMessage `json:"schemas"`
+		}
+	}
+	if err := json.Unmarshal(openAPIDocument, &document); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/v1/search", "/v1/last", "/v1/read", "/v1/context"} {
+		refs := map[string]bool{}
+		for _, parameter := range document.Paths[path]["get"].Parameters {
+			refs[parameter.Ref] = true
+		}
+		for _, name := range []string{"Provenance", "VerifySource"} {
+			if !refs["#/components/parameters/"+name] {
+				t.Errorf("%s missing %s parameter", path, name)
+			}
+		}
+	}
+	readRefs := map[string]bool{}
+	for _, parameter := range document.Paths["/v1/read"]["get"].Parameters {
+		readRefs[parameter.Ref] = true
+	}
+	if !readRefs["#/components/parameters/Branch"] {
+		t.Fatal("/v1/read missing branch parameter")
+	}
+	if _, ok := document.Components.Schemas["Provenance"]; !ok {
+		t.Fatal("missing Provenance schema")
+	}
+	if _, ok := document.Components.Schemas["Navigation"]; !ok {
+		t.Fatal("missing Navigation schema")
+	}
+}
+
 func TestOpenAPIRetrievalControls(t *testing.T) {
 	var d struct {
 		Paths map[string]map[string]struct {

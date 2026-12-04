@@ -103,6 +103,12 @@
           },
           {
             "$ref": "#/components/parameters/ReduceNoise"
+          },
+          {
+            "$ref": "#/components/parameters/Provenance"
+          },
+          {
+            "$ref": "#/components/parameters/VerifySource"
           }
         ],
         "responses": {
@@ -167,6 +173,12 @@
               "type": "integer",
               "minimum": 0
             }
+          },
+          {
+            "$ref": "#/components/parameters/Provenance"
+          },
+          {
+            "$ref": "#/components/parameters/VerifySource"
           }
         ],
         "responses": {
@@ -200,6 +212,9 @@
             "$ref": "#/components/parameters/After"
           },
           {
+            "$ref": "#/components/parameters/Branch"
+          },
+          {
             "$ref": "#/components/parameters/All"
           },
           {
@@ -213,6 +228,12 @@
           },
           {
             "$ref": "#/components/parameters/Refresh"
+          },
+          {
+            "$ref": "#/components/parameters/Provenance"
+          },
+          {
+            "$ref": "#/components/parameters/VerifySource"
           }
         ],
         "responses": {
@@ -467,6 +488,12 @@
           },
           {
             "$ref": "#/components/parameters/ReduceNoise"
+          },
+          {
+            "$ref": "#/components/parameters/Provenance"
+          },
+          {
+            "$ref": "#/components/parameters/VerifySource"
           }
         ],
         "responses": {
@@ -724,7 +751,8 @@
           "type": "integer",
           "minimum": 0,
           "default": 5
-        }
+        },
+        "description": "Messages after the target in chronological mode. In branch mode, a positive value is invalid because descendants are not recorded."
       },
       "PreviewLength": {
         "name": "preview_length",
@@ -832,6 +860,33 @@
             "both"
           ],
           "default": "both"
+        }
+      },
+      "Branch": {
+        "name": "branch",
+        "in": "query",
+        "description": "Follow recorded same-source parents instead of chronological neighbors; only supported by /v1/read.",
+        "schema": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "Provenance": {
+        "name": "provenance",
+        "in": "query",
+        "description": "Include indexed source locators; does not read transcript files.",
+        "schema": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "VerifySource": {
+        "name": "verify_source",
+        "in": "query",
+        "description": "Hash the source uncompressed stream and report verified, changed, or unavailable; implies provenance.",
+        "schema": {
+          "type": "boolean",
+          "default": false
         }
       }
     },
@@ -946,6 +1001,9 @@
           },
           "charCount": {
             "type": "integer"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
           }
         }
       },
@@ -999,6 +1057,9 @@
           },
           "budget": {
             "$ref": "#/components/schemas/Budget"
+          },
+          "navigation": {
+            "$ref": "#/components/schemas/Navigation"
           }
         }
       },
@@ -1462,6 +1523,95 @@
           "error": {
             "type": "string",
             "description": "Sanitized refresh failure category (no transcript content)."
+          }
+        }
+      },
+      "Provenance": {
+        "type": "object",
+        "required": [
+          "platform",
+          "sourcePath",
+          "line",
+          "entryId",
+          "parentEntryId",
+          "sourceSha256",
+          "recordSha256",
+          "recordType",
+          "coverage",
+          "status"
+        ],
+        "properties": {
+          "platform": {
+            "type": "string"
+          },
+          "sourcePath": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "entryId": {
+            "type": "string"
+          },
+          "parentEntryId": {
+            "type": "string"
+          },
+          "sourceSha256": {
+            "type": "string"
+          },
+          "recordSha256": {
+            "type": "string"
+          },
+          "recordType": {
+            "type": "string"
+          },
+          "coverage": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "indexed",
+              "unindexed",
+              "verified",
+              "changed",
+              "unavailable"
+            ]
+          }
+        }
+      },
+      "Navigation": {
+        "type": "object",
+        "required": [
+          "mode",
+          "status",
+          "work",
+          "workBound"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "const": "ancestry"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "root",
+              "bounded",
+              "missing-parent",
+              "ambiguous-parent",
+              "cycle",
+              "unknown"
+            ]
+          },
+          "work": {
+            "type": "integer"
+          },
+          "workBound": {
+            "type": "integer"
+          },
+          "workLimitReached": {
+            "type": "boolean"
           }
         }
       }

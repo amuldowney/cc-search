@@ -12,13 +12,14 @@ import (
 
 // Message is a single indexable message extracted from a transcript line.
 type Message struct {
-	ID        string
-	EntryID   string // original transcript entry id, before any index disambiguation
-	SessionID string
-	Timestamp int64 // unix milliseconds
-	Type      string
-	Content   string
-	Prose     string // just what was said: text blocks, no tool calls or results
+	ID         string
+	EntryID    string // original transcript entry id, before any index disambiguation
+	SessionID  string
+	Provenance *Provenance `json:"provenance,omitempty"`
+	Timestamp  int64       // unix milliseconds
+	Type       string
+	Content    string
+	Prose      string // just what was said: text blocks, no tool calls or results
 	// SearchPreview is a transient FTS-derived excerpt for selected search hits.
 	// It is not persisted and is ignored when full content is requested.
 	SearchPreview  string `json:"-"`
@@ -39,6 +40,35 @@ type Message struct {
 	ParentSessionID  string
 	ChildSessionID   string
 }
+
+// Provenance is a source-linked address into one uncompressed JSONL record.
+// It describes the normalized text and structured tools indexed from that
+// record; attachments are not guaranteed and the envelope is not lossless.
+type Provenance struct {
+	Platform      string `json:"platform"`
+	SourcePath    string `json:"sourcePath"`
+	Line          int    `json:"line"`
+	EntryID       string `json:"entryId"`
+	ParentEntryID string `json:"parentEntryId"`
+	SourceSHA256  string `json:"sourceSha256"`
+	RecordSHA256  string `json:"recordSha256"`
+	RecordType    string `json:"recordType"`
+	Coverage      string `json:"coverage"`
+	Status        string `json:"status"`
+}
+
+// RecordEvidence is the small source-record locator retained for provenance
+// and same-transcript ancestry. It does not retain the raw JSONL record.
+type RecordEvidence struct {
+	Platform      string
+	EntryID       string
+	ParentEntryID string
+	ParentKnown   bool
+	RecordType    string
+	RecordSHA256  string
+}
+
+const ProvenanceCoverage = "normalized-text+structured-tools;attachments-not-guaranteed;non-lossless-envelope"
 
 // Session describes session metadata seen in a pi or Codex transcript.
 // Claude Code transcripts do not have a corresponding header.
@@ -158,9 +188,12 @@ type block struct {
 // stateful because pi and Codex transcripts declare session metadata once,
 // rather than on every record.
 type Parser struct {
-	session  Session
-	activity []ActivityEvent
-	codex    bool
+	session         Session
+	activity        []ActivityEvent
+	codex           bool
+	platform        string
+	line            int
+	currentEvidence RecordEvidence
 
 	// Codex emits event_msg mirrors for many response_item messages. Keep the
 	// canonical prose seen so far so the mirror can be skipped without making
@@ -176,6 +209,13 @@ func (p *Parser) Session() Session { return p.session }
 // the index preserve Codex's globally useful response-item IDs while retaining
 // the older Pi filename disambiguation rule.
 func (p *Parser) IsCodex() bool { return p.codex }
+
+// Platform returns the detected transcript platform, if known.
+func (p *Parser) Platform() string { return p.platform }
+
+// LastRecordEvidence returns the small locator parsed from the most recent line,
+// including malformed or metadata-only records.
+func (p *Parser) LastRecordEvidence() RecordEvidence { return p.currentEvidence }
 
 // ActivityEvents returns a copy of the activity markers seen in this file.
 func (p *Parser) ActivityEvents() []ActivityEvent {
@@ -193,6 +233,12 @@ func ParseLine(line []byte) (Message, bool) {
 // ParseLine extracts a Message from one line, remembering pi/Codex session
 // metadata seen so far.
 func (p *Parser) ParseLine(line []byte) (Message, bool) {
+	p.line++
+	evidence := extractRecordEvidence(line, p.platform)
+	p.currentEvidence = evidence
+	if evidence.Platform != "" {
+		p.platform = evidence.Platform
+	}
 	var rec record
 	if err := json.Unmarshal(line, &rec); err != nil {
 		return Message{}, false
@@ -203,6 +249,7 @@ func (p *Parser) ParseLine(line []byte) (Message, bool) {
 	// useful session metadata but is never a conversational message.
 	if isCodexRecord(rec) {
 		if msg, ok := p.parseCodexLine(rec, line); ok {
+			p.attachProvenance(&msg, evidence)
 			return msg, true
 		}
 		// Once a line has the Codex envelope, do not let a metadata record
@@ -233,6 +280,7 @@ func (p *Parser) ParseLine(line []byte) (Message, bool) {
 	}
 
 	if message, ok := parseJevModelChoice(rec, p.session.ID); ok {
+		p.attachProvenance(&message, evidence)
 		return message, true
 	}
 	if event, ok := parseActivityEvent(rec); ok {
@@ -290,7 +338,7 @@ func (p *Parser) ParseLine(line []byte) (Message, bool) {
 	calls, results := extractTools(raw, rec.Message)
 	activityID, activityRole := activityFromDetails(messageDetails,
 		rec.Type == "custom_message" && rec.CustomType == "subagent-notification")
-	return Message{
+	message := Message{
 		ID:             id,
 		EntryID:        id,
 		SessionID:      sessionID,
@@ -304,7 +352,21 @@ func (p *Parser) ParseLine(line []byte) (Message, bool) {
 		ToolResults:    results,
 		ActivityID:     activityID,
 		ActivityRole:   activityRole,
-	}, true
+	}
+	p.attachProvenance(&message, evidence)
+	return message, true
+}
+
+func (p *Parser) attachProvenance(message *Message, evidence RecordEvidence) {
+	platform := evidence.Platform
+	if platform == "" {
+		platform = p.platform
+	}
+	message.Provenance = &Provenance{
+		Platform: platform, Line: p.line, EntryID: message.EntryID,
+		ParentEntryID: evidence.ParentEntryID, RecordSHA256: evidence.RecordSHA256,
+		RecordType: evidence.RecordType, Coverage: ProvenanceCoverage,
+	}
 }
 
 func extractTools(raw json.RawMessage, message *recordMessage) ([]ToolCall, []ToolResult) {

@@ -3,6 +3,8 @@ package server
 import (
 	"fmt"
 	"net/url"
+
+	"github.com/amuldowney/cc-search/internal/transcript"
 )
 
 func aliasedInt(q url.Values, name, alias string, fallback int) (int, error) {
@@ -21,6 +23,39 @@ func aliasedInt(q url.Values, name, alias string, fallback int) (int, error) {
 		return other, nil
 	}
 	return value, nil
+}
+
+type provenanceOptions struct {
+	provenance   bool
+	verifySource bool
+}
+
+func parseProvenance(q url.Values) (provenanceOptions, error) {
+	var opts provenanceOptions
+	var err error
+	opts.provenance, err = boolParam(q, "provenance")
+	if err != nil {
+		return opts, err
+	}
+	opts.verifySource, err = boolParam(q, "verify_source")
+	if err != nil {
+		return opts, err
+	}
+	if opts.verifySource {
+		opts.provenance = true
+	}
+	return opts, nil
+}
+
+func (opts provenanceOptions) annotate(db provenanceAnnotator, messages []transcript.Message) error {
+	if !opts.provenance {
+		return nil
+	}
+	return db.AnnotateProvenance(messages, opts.verifySource)
+}
+
+type provenanceAnnotator interface {
+	AnnotateProvenance([]transcript.Message, bool) error
 }
 
 type retrievalOptions struct {

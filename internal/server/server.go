@@ -149,6 +149,11 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_input", "any has no meaning for a raw query")
 		return
 	}
+	provenance, err := parseProvenance(q)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+		return
+	}
 	options, err := renderOptions(q)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
@@ -198,6 +203,9 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		if truncated {
 			msgs = msgs[:limit]
 		}
+		if err := provenance.annotate(db, msgs); err != nil {
+			return err
+		}
 		resultOptions := options.Options
 		resultOptions.Truncated = truncated
 		resultOptions.Relaxed = relaxed
@@ -227,6 +235,11 @@ func (s *Server) handleLast(w http.ResponseWriter, r *http.Request) {
 	if q.Get("hours") == "" && q.Get("window_hours") == "" && q.Get("count") == "" && q.Get("limit") == "" {
 		count = 10
 	}
+	provenance, err := parseProvenance(q)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+		return
+	}
 	options, err := renderOptions(q)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
@@ -243,6 +256,9 @@ func (s *Server) handleLast(w http.ResponseWriter, r *http.Request) {
 			PreviewLength: options.indexPreviewLength(),
 		})
 		if err != nil {
+			return err
+		}
+		if err := provenance.annotate(db, msgs); err != nil {
 			return err
 		}
 		writeJSON(w, http.StatusOK, output.Format(msgs, options.Options))
@@ -263,12 +279,30 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_input", "id is required")
 		return
 	}
+	branch, err := boolParam(q, "branch")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+		return
+	}
 	before, err := nonNegativeInt(q, "before", 5)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
 		return
 	}
-	after, err := nonNegativeInt(q, "after", 5)
+	afterDefault := 5
+	if branch {
+		afterDefault = 0
+	}
+	after, err := nonNegativeInt(q, "after", afterDefault)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+		return
+	}
+	if branch && q.Has("after") && after > 0 {
+		writeError(w, http.StatusBadRequest, "invalid_input", "after must be 0 in branch mode; no active descendant branch is recorded")
+		return
+	}
+	provenance, err := parseProvenance(q)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
 		return
@@ -279,18 +313,46 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.withDB(r, func(db *index.DB) error {
-		msgs, err := db.Around(id, before, after, !options.All)
-		if err != nil {
-			status := http.StatusInternalServerError
-			code := "internal_error"
-			if errors.Is(err, index.ErrNoSuchID) {
-				status, code = http.StatusNotFound, "not_found"
-			} else if errors.Is(err, index.ErrAmbiguousID) {
-				status, code = http.StatusConflict, "ambiguous_id"
+		var msgs []transcript.Message
+		var navigation *output.Navigation
+		if branch {
+			branchMessages, branchNavigation, err := db.ReadBranch(id, before, !options.All)
+			msgs = branchMessages
+			if err == nil {
+				navigation = &output.Navigation{Mode: branchNavigation.Mode, Status: branchNavigation.Status,
+					Work: branchNavigation.Work, WorkBound: branchNavigation.WorkBound,
+					WorkLimitReached: branchNavigation.WorkLimitReached}
 			}
-			return apiError{status: status, code: code, message: err.Error()}
+			if err != nil {
+				status := http.StatusInternalServerError
+				code := "internal_error"
+				if errors.Is(err, index.ErrNoSuchID) {
+					status, code = http.StatusNotFound, "not_found"
+				} else if errors.Is(err, index.ErrAmbiguousID) {
+					status, code = http.StatusConflict, "ambiguous_id"
+				}
+				return apiError{status: status, code: code, message: err.Error()}
+			}
+		} else {
+			var err error
+			msgs, err = db.Around(id, before, after, !options.All)
+			if err != nil {
+				status := http.StatusInternalServerError
+				code := "internal_error"
+				if errors.Is(err, index.ErrNoSuchID) {
+					status, code = http.StatusNotFound, "not_found"
+				} else if errors.Is(err, index.ErrAmbiguousID) {
+					status, code = http.StatusConflict, "ambiguous_id"
+				}
+				return apiError{status: status, code: code, message: err.Error()}
+			}
 		}
-		writeJSON(w, http.StatusOK, output.FormatFocused(msgs, options.Options, []string{id}))
+		if err := provenance.annotate(db, msgs); err != nil {
+			return err
+		}
+		response := output.FormatFocused(msgs, options.Options, []string{id})
+		response.Navigation = navigation
+		writeJSON(w, http.StatusOK, response)
 		return nil
 	}); err != nil {
 		writeDBError(w, err)
@@ -455,6 +517,11 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_input", "any has no meaning for a raw query")
 		return
 	}
+	provenance, err := parseProvenance(q)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+		return
+	}
 	options, err := renderOptions(q)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
@@ -496,7 +563,23 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 		}
 		// Selection and expansion must share a pinned reader snapshot.
 		expanded, e = db.ExpandContextExcludingSessionFamily(selected, before, after, !options.All, search.ExcludeSessionFamilyID)
-		return e
+		if e != nil {
+			return e
+		}
+		if e = provenance.annotate(db, selected); e != nil {
+			return e
+		}
+		contextMessages := make([]transcript.Message, len(expanded))
+		for i := range expanded {
+			contextMessages[i] = expanded[i].Message
+		}
+		if e = provenance.annotate(db, contextMessages); e != nil {
+			return e
+		}
+		for i := range expanded {
+			expanded[i].Message = contextMessages[i]
+		}
+		return nil
 	})
 	if err != nil {
 		if errors.Is(err, index.ErrBadQuery) {

@@ -16,7 +16,7 @@ func TestOpenMigratesV7WithoutDiscardingIndexedMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacySchema := strings.TrimSuffix(strings.TrimSuffix(schema, commandSearchSchema), projectionSchema)
+	legacySchema := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(schema, provenanceSchema), commandSearchSchema), projectionSchema)
 	if _, err := legacy.Exec(legacySchema); err != nil {
 		t.Fatal(err)
 	}
@@ -68,8 +68,8 @@ func TestOpenMigratesV7WithoutDiscardingIndexedMessages(t *testing.T) {
 		t.Fatalf("v7-to-v9 command migration = %+v, err=%v", commands, err)
 	}
 	var version int
-	if err := db.sql.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 9 {
-		t.Fatalf("v7 migration version = %d, err=%v; want 9", version, err)
+	if err := db.sql.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 10 {
+		t.Fatalf("v7 migration version = %d, err=%v; want 10", version, err)
 	}
 	sessions, err := db.Sessions(SessionOptions{})
 	if err != nil {

@@ -56,6 +56,8 @@ cc-search last --hours 4 --type user
 # Find a decision, then read the surrounding exchange.
 cc-search search "authentication redirect" --limit 5 --preview-length 180
 cc-search read FULL_MESSAGE_ID --before 3 --after 5 --full --budget 16000 --format text
+cc-search read FULL_MESSAGE_ID --branch --before 5 --provenance
+cc-search search "authentication redirect" --verify-source
 
 # Search commands and tool output when the exact string is not prose.
 cc-search commands "docker compose" --tool Bash --match arguments --format text
@@ -181,6 +183,24 @@ activity metadata. `--include-current` restores the family, and an explicit
 Compact search excerpts show FTS-matching passages, including late matches;
 `--full` still returns original text. `read` and `last` retain prefix previews.
 The API exposes equivalent snake_case parameters and stays JSON.
+
+`--provenance` on `last`, `search`, `read`, and `context` adds an optional
+source locator: platform, absolute source path, physical JSONL line, recorded
+entry/parent IDs, and SHA-256 digests for the uncompressed source stream and
+exact record bytes (excluding the line delimiter). It identifies the normalized
+text and structured tools indexed from that record; attachments are not
+guaranteed and it is not a lossless raw-envelope export. Ordinary provenance
+uses only indexed metadata. `--verify-source` implies provenance and explicitly
+hashes each source file, reporting `verified`, `changed`, or `unavailable`;
+changed locators are never moved to a replacement record. API parameters are
+`provenance=true` and `verify_source=true`.
+
+`read ID --branch` follows recorded parent IDs within that exact source file,
+not chronological neighbors. `--before` counts ancestors (default 5), and
+`--after` defaults to 0; a positive `--after` is rejected because active
+children are not recorded. Navigation reports root, bounded, missing,
+ambiguous, cyclic, or unknown ancestry and a finite work bound. The HTTP API
+uses `/v1/read?id=ID&branch=true` with the same rules.
 
 ## Snapshot freshness
 

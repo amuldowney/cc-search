@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/amuldowney/cc-search/internal/output"
+	"github.com/amuldowney/cc-search/internal/transcript"
 )
 
 // parse validates common output and count options before opening an index.
@@ -43,6 +44,29 @@ func (f *commonFlags) writeResponse(w io.Writer, value any) error {
 		return output.WriteText(w, value)
 	}
 	return writeJSONLine(w, value)
+}
+
+type provenanceFlags struct {
+	provenance   bool
+	verifySource bool
+}
+
+func newProvenanceFlags(f *commonFlags) *provenanceFlags {
+	p := &provenanceFlags{}
+	f.set.BoolVar(&p.provenance, "provenance", false, "include indexed source locators")
+	f.set.BoolVar(&p.verifySource, "verify-source", false, "hash source files to verify provenance (implies --provenance)")
+	return p
+}
+
+func (p *provenanceFlags) annotate(db provenanceAnnotator, messages []transcript.Message) error {
+	if !p.provenance && !p.verifySource {
+		return nil
+	}
+	return db.AnnotateProvenance(messages, p.verifySource)
+}
+
+type provenanceAnnotator interface {
+	AnnotateProvenance([]transcript.Message, bool) error
 }
 
 type retrievalFlags struct {
