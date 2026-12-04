@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/amuldowney/cc-search/internal/index"
+	"github.com/amuldowney/cc-search/internal/transcript"
 )
 
 const minimumCases = 60
@@ -115,8 +116,8 @@ func LoadDataset(root string) (Dataset, error) {
 	if manifest.SchemaVersion != 1 || manifest.DatasetVersion == "" || manifest.Provenance == "" {
 		return Dataset{}, errors.New("unsupported or incomplete eval manifest")
 	}
-	if manifest.IndexSchemaVersion != index.SchemaVersion {
-		return Dataset{}, fmt.Errorf("fixture index schema version %d does not match this source version %d", manifest.IndexSchemaVersion, index.SchemaVersion)
+	if manifest.IndexSchemaVersion <= 0 {
+		return Dataset{}, errors.New("fixture must identify its baseline index schema")
 	}
 	cutoff, err := time.Parse(time.RFC3339, manifest.AsOfCutoff)
 	if err != nil {
@@ -236,34 +237,23 @@ func messageLines(data []byte, corpusFile string) (map[string]string, error) {
 	fileSession := strings.TrimSuffix(filepath.Base(corpusFile), ".jsonl")
 	scanner := bufio.NewScanner(strings.NewReader(string(data)))
 	scanner.Buffer(make([]byte, 64*1024), 8*1024*1024)
-	headerSession := ""
+	parser := new(transcript.Parser)
 	for line := 1; scanner.Scan(); line++ {
-		lineBytes := scanner.Bytes()
-		var record struct {
-			UUID      string `json:"uuid"`
-			ID        string `json:"id"`
-			Type      string `json:"type"`
-			SessionID string `json:"sessionId"`
+		if !json.Valid(scanner.Bytes()) {
+			return nil, fmt.Errorf("corpus line %d is invalid JSON", line)
 		}
-		if err := json.Unmarshal(lineBytes, &record); err != nil {
-			return nil, fmt.Errorf("corpus line %d is invalid JSON: %w", line, err)
-		}
-		if record.Type == "session" {
-			headerSession = record.ID
+		message, ok := parser.ParseLine(scanner.Bytes())
+		if !ok {
 			continue
 		}
-		if record.UUID == "" {
-			continue
+		id := message.ID
+		if message.SessionID != "" && message.SessionID != fileSession && !parser.IsCodex() {
+			id = message.SessionID + ":" + id
 		}
-		id := record.UUID
-		sessionID := record.SessionID
-		if sessionID == "" {
-			sessionID = headerSession
+		if _, duplicate := messages[id]; duplicate {
+			return nil, fmt.Errorf("corpus has duplicate evidence ID %s", id)
 		}
-		if sessionID != "" && sessionID != fileSession {
-			id = sessionID + ":" + id
-		}
-		messages[id] = string(lineBytes)
+		messages[id] = message.Content
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
@@ -370,27 +360,29 @@ type Metrics struct {
 
 // RunReport is a versioned, reproducible retrieval-only run record.
 type RunReport struct {
-	ReportSchemaVersion int                `json:"report_schema_version"`
-	DatasetVersion      string             `json:"dataset_version"`
-	Provenance          string             `json:"provenance"`
-	AsOfCutoff          string             `json:"as_of_cutoff"`
-	SourceGitHead       string             `json:"source_git_head"`
-	SourceGitBranch     string             `json:"source_git_branch"`
-	StartedAt           string             `json:"started_at"`
-	FinishedAt          string             `json:"finished_at"`
-	CorpusSHA256        string             `json:"corpus_sha256"`
-	CasesSHA256         string             `json:"cases_sha256"`
-	ManifestSHA256      string             `json:"manifest_sha256"`
-	IndexSchemaVersion  int                `json:"index_schema_version"`
-	SQLiteBuildTag      string             `json:"sqlite_build_tag"`
-	SearchLimit         int                `json:"search_limit"`
-	QueryCalls          int                `json:"query_calls"`
-	IndexingStats       index.SyncStats    `json:"indexing_stats"`
-	Metrics             Metrics            `json:"metrics"`
-	MetricsBySplit      map[string]Metrics `json:"metrics_by_split"`
-	FailureCounts       map[string]int     `json:"failure_counts_by_taxonomy"`
-	Cases               []CaseResult       `json:"cases"`
-	Notes               []string           `json:"notes"`
+	ReportSchemaVersion        int                `json:"report_schema_version"`
+	DatasetVersion             string             `json:"dataset_version"`
+	Provenance                 string             `json:"provenance"`
+	AsOfCutoff                 string             `json:"as_of_cutoff"`
+	SourceGitHead              string             `json:"source_git_head"`
+	SourceGitBranch            string             `json:"source_git_branch"`
+	SourceGitDirty             bool               `json:"source_git_dirty"`
+	BaselineIndexSchemaVersion int                `json:"baseline_index_schema_version"`
+	StartedAt                  string             `json:"started_at"`
+	FinishedAt                 string             `json:"finished_at"`
+	CorpusSHA256               string             `json:"corpus_sha256"`
+	CasesSHA256                string             `json:"cases_sha256"`
+	ManifestSHA256             string             `json:"manifest_sha256"`
+	IndexSchemaVersion         int                `json:"index_schema_version"`
+	SQLiteBuildTag             string             `json:"sqlite_build_tag"`
+	SearchLimit                int                `json:"search_limit"`
+	QueryCalls                 int                `json:"query_calls"`
+	IndexingStats              index.SyncStats    `json:"indexing_stats"`
+	Metrics                    Metrics            `json:"metrics"`
+	MetricsBySplit             map[string]Metrics `json:"metrics_by_split"`
+	FailureCounts              map[string]int     `json:"failure_counts_by_taxonomy"`
+	Cases                      []CaseResult       `json:"cases"`
+	Notes                      []string           `json:"notes"`
 }
 
 // Run executes every fixed query exactly once. Query-level errors are retained
@@ -398,22 +390,23 @@ type RunReport struct {
 func Run(dataset Dataset, reader *index.DB, stats index.SyncStats, head, branch string) RunReport {
 	started := time.Now()
 	report := RunReport{
-		ReportSchemaVersion: 1,
-		DatasetVersion:      dataset.Manifest.DatasetVersion,
-		Provenance:          dataset.Manifest.Provenance,
-		AsOfCutoff:          dataset.Manifest.AsOfCutoff,
-		SourceGitHead:       head,
-		SourceGitBranch:     branch,
-		StartedAt:           started.UTC().Format(time.RFC3339Nano),
-		CorpusSHA256:        dataset.Manifest.Files.CorpusSHA256,
-		CasesSHA256:         dataset.Manifest.Files.CasesSHA256,
-		ManifestSHA256:      dataset.ManifestSHA256,
-		IndexSchemaVersion:  index.SchemaVersion,
-		SQLiteBuildTag:      "sqlite_fts5",
-		SearchLimit:         20,
-		IndexingStats:       stats,
-		MetricsBySplit:      map[string]Metrics{},
-		FailureCounts:       map[string]int{},
+		ReportSchemaVersion:        1,
+		DatasetVersion:             dataset.Manifest.DatasetVersion,
+		Provenance:                 dataset.Manifest.Provenance,
+		AsOfCutoff:                 dataset.Manifest.AsOfCutoff,
+		SourceGitHead:              head,
+		SourceGitBranch:            branch,
+		StartedAt:                  started.UTC().Format(time.RFC3339Nano),
+		CorpusSHA256:               dataset.Manifest.Files.CorpusSHA256,
+		CasesSHA256:                dataset.Manifest.Files.CasesSHA256,
+		ManifestSHA256:             dataset.ManifestSHA256,
+		IndexSchemaVersion:         index.SchemaVersion,
+		BaselineIndexSchemaVersion: dataset.Manifest.IndexSchemaVersion,
+		SQLiteBuildTag:             "sqlite_fts5",
+		SearchLimit:                20,
+		IndexingStats:              stats,
+		MetricsBySplit:             map[string]Metrics{},
+		FailureCounts:              map[string]int{},
 		Notes: []string{
 			"Retrieval-only evidence coverage and ranking; no answering model was run.",
 			"held_out_synthetic is authored synthetic holdout, not blind or real-world evaluation.",

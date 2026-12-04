@@ -87,4 +87,15 @@ func TestMetricsRejectImpossibleCountsAndUndefinedDenominators(t *testing.T) {
 	}
 }
 
+func TestEvidenceSpanCannotBeSatisfiedOnlyByRecordMetadata(t *testing.T) {
+	corpus := []byte(`{"uuid":"metadata-only-marker","sessionId":"session-a","type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","content":"actual body evidence"}}` + "\n")
+	messages, err := messageLines(corpus, "corpus.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateEvidence("test", "session-a:metadata-only-marker", "metadata-only-marker", messages); err == nil {
+		t.Fatal("accepted metadata text as evidence in a message body")
+	}
+}
+
 func floatPointer(value float64) *float64 { return &value }

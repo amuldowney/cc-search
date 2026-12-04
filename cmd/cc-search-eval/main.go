@@ -46,6 +46,10 @@ func run(args []string) error {
 	if err != nil {
 		return fmt.Errorf("read source Git branch: %w", err)
 	}
+	workingChanges, err := gitValue("status", "--porcelain=v1", "--untracked-files=normal")
+	if err != nil {
+		return fmt.Errorf("read source Git status: %w", err)
+	}
 	fixtureRoot := *fixtures
 	if !filepath.IsAbs(fixtureRoot) {
 		fixtureRoot = filepath.Join(root, fixtureRoot)
@@ -76,6 +80,7 @@ func run(args []string) error {
 		return fmt.Errorf("open fixture index snapshot: %w", err)
 	}
 	report := eval.Run(dataset, reader, stats, head, branch)
+	report.SourceGitDirty = workingChanges != ""
 	if err := reader.Close(); err != nil {
 		return fmt.Errorf("close fixture index snapshot: %w", err)
 	}
