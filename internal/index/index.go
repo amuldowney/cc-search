@@ -476,6 +476,9 @@ func (d *DB) sync(dir, sessionID string, force bool) (SyncStats, error) {
 		return stats, fmt.Errorf("read transcript dir: %w", err)
 	}
 	if sessionID == "" {
+		if err := checkScannedRoot(rootPath, rootInfo); err != nil {
+			return stats, err
+		}
 		if err := d.reconcileMissingFiles(rootPath, seenPaths); err != nil {
 			return stats, err
 		}
@@ -490,6 +493,10 @@ func (d *DB) sync(dir, sessionID string, force bool) (SyncStats, error) {
 // are absent beneath rootPath after a complete full-root scan. It intentionally
 // leaves present-but-unrecognized files and sources owned by other roots alone.
 func (d *DB) reconcileMissingFiles(rootPath string, seenPaths map[string]struct{}) error {
+	rootInfo, err := os.Lstat(rootPath)
+	if err != nil || !rootInfo.IsDir() {
+		return fmt.Errorf("transcript root unavailable before reconciliation: %q", rootPath)
+	}
 	tx, err := d.sql.Begin()
 	if err != nil {
 		return err
@@ -570,8 +577,21 @@ func (d *DB) reconcileMissingFiles(rootPath string, seenPaths map[string]struct{
 			return fmt.Errorf("rebuild tool links after source reconciliation: %w", err)
 		}
 	}
+	if err := checkScannedRoot(rootPath, rootInfo); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit missing-source reconciliation: %w", err)
+	}
+	return nil
+}
+
+// A disappearing or replaced root (including an unmounted storage root) is not
+// proof that each of its previously indexed files was intentionally deleted.
+func checkScannedRoot(root string, scanned os.FileInfo) error {
+	current, err := os.Lstat(root)
+	if err != nil || !current.IsDir() || !os.SameFile(scanned, current) {
+		return fmt.Errorf("transcript root changed or unavailable during scan: %q", root)
 	}
 	return nil
 }
