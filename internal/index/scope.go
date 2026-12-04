@@ -179,31 +179,24 @@ func (d *DB) prepareScope(scope QueryScope) (preparedScope, error) {
 	}
 	prepared := preparedScope{QueryScope: scope}
 	for _, selector := range scope.ExcludedRanges {
-		start, startRow, err := d.resolve(selector.StartID)
+		start, err := d.resolveReference(selector.StartID)
 		if err != nil {
 			return preparedScope{}, fmt.Errorf("%w: resolve range start %q: %w", ErrInvalidScope, selector.StartID, err)
 		}
-		end, endRow, err := d.resolve(selector.EndID)
+		end, err := d.resolveReference(selector.EndID)
 		if err != nil {
 			return preparedScope{}, fmt.Errorf("%w: resolve range end %q: %w", ErrInvalidScope, selector.EndID, err)
 		}
-		var startSource, endSource string
-		if err := d.sql.QueryRow(`SELECT sourcePath FROM messages WHERE rowid = ?`, startRow).Scan(&startSource); err != nil {
-			return preparedScope{}, err
-		}
-		if err := d.sql.QueryRow(`SELECT sourcePath FROM messages WHERE rowid = ?`, endRow).Scan(&endSource); err != nil {
-			return preparedScope{}, err
-		}
-		if startSource != endSource || start.SessionID != end.SessionID {
+		if start.SourcePath != end.SourcePath || start.SessionID != end.SessionID {
 			return preparedScope{}, fmt.Errorf("%w: range bounds must be in the same indexed source and session", ErrInvalidScope)
 		}
-		if start.Timestamp > end.Timestamp || (start.Timestamp == end.Timestamp && startRow > endRow) {
+		if start.Timestamp > end.Timestamp || (start.Timestamp == end.Timestamp && start.RowID > end.RowID) {
 			return preparedScope{}, fmt.Errorf("%w: excluded range must run forward chronologically", ErrInvalidScope)
 		}
 		prepared.ranges = append(prepared.ranges, resolvedRange{
-			sourcePath: startSource, sessionID: start.SessionID,
+			sourcePath: start.SourcePath, sessionID: start.SessionID,
 			startTimestamp: start.Timestamp, endTimestamp: end.Timestamp,
-			startRowID: startRow, endRowID: endRow,
+			startRowID: start.RowID, endRowID: end.RowID,
 		})
 	}
 	return prepared, nil

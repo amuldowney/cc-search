@@ -2140,32 +2140,18 @@ func (d *DB) Around(id string, before, after int, proseOnly bool) ([]transcript.
 
 // resolve turns an exact id or a unique prefix into one message.
 func (d *DB) resolve(id string) (transcript.Message, int64, error) {
-	var rowid int64
-	msgs, err := d.collect(`SELECT `+selectColumns("m", false)+` FROM messages m LEFT JOIN message_projections p ON p.messageId = m.id`+activityJoins("m")+` WHERE m.id = ?`, false, id)
+	ref, err := d.resolveReference(id)
+	if err != nil {
+		return transcript.Message{}, 0, err
+	}
+	msgs, err := d.collect(`SELECT `+selectColumns("m", false)+` FROM messages m LEFT JOIN message_projections p ON p.messageId = m.id`+activityJoins("m")+` WHERE m.id = ?`, false, ref.ID)
 	if err != nil {
 		return transcript.Message{}, 0, err
 	}
 	if len(msgs) == 0 {
-		// Fall back to prefix matching, fetching two rows to spot ambiguity.
-		msgs, err = d.collect(`SELECT `+selectColumns("m", false)+` FROM messages m LEFT JOIN message_projections p ON p.messageId = m.id`+activityJoins("m")+`
-			WHERE m.id LIKE ? ESCAPE '\' ORDER BY m.id LIMIT 2`, false, escapeLike(id)+"%")
-		if err != nil {
-			return transcript.Message{}, 0, err
-		}
-		switch len(msgs) {
-		case 0:
-			return transcript.Message{}, 0, fmt.Errorf("%w: %q", ErrNoSuchID, id)
-		case 1:
-		default:
-			return transcript.Message{}, 0, fmt.Errorf("%w: %q matches at least %q and %q",
-				ErrAmbiguousID, id, msgs[0].ID, msgs[1].ID)
-		}
+		return transcript.Message{}, 0, fmt.Errorf("%w: %q", ErrNoSuchID, id)
 	}
-	if err := d.sql.QueryRow(`SELECT rowid FROM messages WHERE id = ?`, msgs[0].ID).
-		Scan(&rowid); err != nil {
-		return transcript.Message{}, 0, err
-	}
-	return msgs[0], rowid, nil
+	return msgs[0], ref.RowID, nil
 }
 
 // escapeLike neutralises LIKE wildcards so an id prefix matches literally.

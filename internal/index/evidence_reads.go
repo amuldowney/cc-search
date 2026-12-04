@@ -183,7 +183,7 @@ func (d *DB) ReadMany(ids []string) ([]transcript.Message, error) {
 	var args []any
 	var marks []string
 	for _, id := range ids {
-		m, _, err := d.resolve(id)
+		m, err := d.resolveReference(id)
 		if err != nil {
 			return nil, err
 		}
@@ -208,14 +208,17 @@ func (d *DB) ReadRange(start, end string, limit int, version string, prose bool)
 	if limit <= 0 || limit > MaxReadRange || (version != "" && !validDigest(version)) {
 		return result, ErrReadBounds
 	}
-	a, ar, err := d.resolve(start)
+	aRef, err := d.resolveReference(start)
 	if err != nil {
 		return result, err
 	}
-	b, br, err := d.resolve(end)
+	bRef, err := d.resolveReference(end)
 	if err != nil {
 		return result, err
 	}
+	a := transcript.Message{ID: aRef.ID, SessionID: aRef.SessionID, Timestamp: aRef.Timestamp}
+	b := transcript.Message{ID: bRef.ID, SessionID: bRef.SessionID, Timestamp: bRef.Timestamp}
+	ar, br := aRef.RowID, bRef.RowID
 	if a.SessionID != b.SessionID || a.Timestamp > b.Timestamp || (a.Timestamp == b.Timestamp && ar > br) {
 		return result, fmt.Errorf("%w: range must be forward within one session/source", ErrReadBounds)
 	}
