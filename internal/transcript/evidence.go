@@ -47,12 +47,12 @@ func extractRecordEvidence(line []byte, fallbackPlatform string) RecordEvidence 
 		switch {
 		case rec.Type == "session":
 			result.Platform = "pi"
+		case rec.UUID != "":
+			result.Platform = "claude"
 		case rec.Message != nil && rec.Message.Role != "":
 			result.Platform = "pi"
 		case strings.HasPrefix(rec.CustomType, "pi:") || strings.HasPrefix(rec.CustomType, "pi-remote:"):
 			result.Platform = "pi"
-		case rec.UUID != "":
-			result.Platform = "claude"
 		case rec.SessionID != "":
 			result.Platform = "claude"
 		}
