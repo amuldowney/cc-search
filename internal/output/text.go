@@ -94,6 +94,7 @@ func renderResponse(out *bytes.Buffer, response Response) error {
 		writeLine(out, "Source/view version", r.SourceVersion)
 		writeOptionalLine(out, "Next range ID", r.NextID)
 	}
+	writeExplanation(out, response.Explain)
 	fmt.Fprintf(out, "Results (%d):\n", len(response.Results))
 	if len(response.Results) == 0 {
 		out.WriteString("  None\n")
@@ -115,6 +116,7 @@ func renderContext(out *bytes.Buffer, response ContextResponse) error {
 	}
 	writeSearchNotices(out, response.Relaxed, response.Truncated, response.Budget)
 	writeOmittedIDs(out, response.OmittedIDs)
+	writeExplanation(out, response.Explain)
 	fmt.Fprintf(out, "Hits (%d):\n", len(response.Hits))
 	if len(response.Hits) == 0 {
 		out.WriteString("  None\n")
@@ -317,6 +319,28 @@ func renderActivity(out *bytes.Buffer, activity Activity) {
 	writeOptionalLine(out, "Terminal parent ID", activity.TerminalParentID)
 	writeOptionalBody(out, "Description", activity.Description)
 	writeBody(out, "Result summary", activity.ResultSummary)
+}
+
+func writeExplanation(out *bytes.Buffer, explanation *SearchExplanation) {
+	if explanation == nil {
+		return
+	}
+	fmt.Fprintf(out, "Scope: %s query, effective %s\n", explanation.Mode, explanation.EffectiveMode)
+	writeLine(out, "Original query", explanation.Query)
+	writeLine(out, "Source CWD", explanation.SourceCWD)
+	writeLine(out, "Session", explanation.SessionID)
+	writeLine(out, "Excluded session", explanation.ExcludedSessionID)
+	writeLine(out, "Since (inclusive)", explanation.Since)
+	writeLine(out, "Until (exclusive)", explanation.Until)
+	if len(explanation.ExcludedIDs) > 0 {
+		writeLine(out, "Excluded IDs", strings.Join(explanation.ExcludedIDs, ", "))
+	}
+	if len(explanation.ExcludedRanges) > 0 {
+		writeLine(out, "Excluded ranges", strings.Join(explanation.ExcludedRanges, "; "))
+	}
+	if explanation.WindowHours > 0 || explanation.WindowMessages > 0 || explanation.PerSession > 0 {
+		fmt.Fprintf(out, "Windows: hours=%d messages=%d per-session=%d\n", explanation.WindowHours, explanation.WindowMessages, explanation.PerSession)
+	}
 }
 
 func writeSearchNotices(out *bytes.Buffer, relaxed, truncated bool, budget Budget) {

@@ -121,6 +121,11 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_input", "pattern is required")
 		return
 	}
+	scope, err := parseQueryScope(q)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+		return
+	}
 	limit, err := nonNegativeInt(q, "limit", index.DefaultSearchLimit)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
@@ -137,6 +142,11 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw, err := boolParam(q, "raw")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+		return
+	}
+	explain, err := boolParam(q, "explain")
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
 		return
@@ -176,6 +186,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			Limit:          queryLimit,
 			WindowMessages: retrieval.windowMessages,
 			WindowHours:    retrieval.hours,
+			Scope:          scope,
 			CWD:            q.Get("cwd"), PerSession: retrieval.perSession, ReduceNoise: retrieval.reduceNoise,
 			SessionID:              q.Get("session"),
 			ExcludeSessionFamilyID: excludeSessionFamily,
@@ -188,6 +199,9 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			if errors.Is(err, index.ErrBadQuery) {
 				return apiError{status: http.StatusBadRequest, code: "invalid_query", message: err.Error()}
+			}
+			if errors.Is(err, index.ErrInvalidScope) {
+				return apiError{status: http.StatusBadRequest, code: "invalid_input", message: err.Error()}
 			}
 			return err
 		}
@@ -210,6 +224,9 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		resultOptions := options.Options
 		resultOptions.Truncated = truncated
 		resultOptions.Relaxed = relaxed
+		if explain {
+			resultOptions.Explanation = searchExplanation(pattern, raw, any, relaxed, q.Get("cwd"), q.Get("session"), excludeSessionFamily, scope, retrieval.hours, retrieval.windowMessages, retrieval.perSession)
+		}
 		writeJSON(w, http.StatusOK, output.Format(msgs, resultOptions))
 		return nil
 	}); err != nil {
@@ -233,6 +250,11 @@ func (s *Server) handleLast(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
 		return
 	}
+	scope, err := parseQueryScope(q)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+		return
+	}
 	if q.Get("hours") == "" && q.Get("window_hours") == "" && q.Get("count") == "" && q.Get("limit") == "" {
 		count = 10
 	}
@@ -251,6 +273,7 @@ func (s *Server) handleLast(w http.ResponseWriter, r *http.Request) {
 			N:             count,
 			CWD:           q.Get("cwd"),
 			Hours:         hours,
+			Scope:         scope,
 			SessionID:     q.Get("session"),
 			Type:          q.Get("type"),
 			ProseOnly:     !options.All,
@@ -476,6 +499,11 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_input", "pattern is required")
 		return
 	}
+	scope, err := parseQueryScope(q)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+		return
+	}
 	hits, err := nonNegativeInt(q, "hits", 3)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
@@ -506,6 +534,11 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
 		return
 	}
+	explain, err := boolParam(q, "explain")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+		return
+	}
 	includeCurrent, err := boolParam(q, "include_current")
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
@@ -528,21 +561,24 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 	var selected []transcript.Message
 	var expanded []index.ContextMessage
 	relaxed, truncated := false, false
+	excludeSessionFamily := ""
+	if q.Get("session") == "" && !includeCurrent {
+		excludeSessionFamily = currentSessionID()
+	}
 	err = s.withDB(r, func(db *index.DB) error {
 		limit := hits
 		if limit > 0 {
 			limit++
 		}
-		excludeSessionFamily := ""
-		if q.Get("session") == "" && !includeCurrent {
-			excludeSessionFamily = currentSessionID()
-		}
 		search := index.SearchOptions{Query: pattern, Limit: limit, SessionID: q.Get("session"), ExcludeSessionFamilyID: excludeSessionFamily,
-			CWD: q.Get("cwd"), WindowHours: retrieval.hours, WindowMessages: retrieval.windowMessages, PerSession: retrieval.perSession, ReduceNoise: retrieval.reduceNoise,
+			CWD: q.Get("cwd"), WindowHours: retrieval.hours, WindowMessages: retrieval.windowMessages, Scope: scope, PerSession: retrieval.perSession, ReduceNoise: retrieval.reduceNoise,
 			Type: q.Get("type"), ProseOnly: !options.All, Any: any, Raw: raw, PreviewLength: options.indexPreviewLength(), MatchOffsets: options.Options.Full}
 		var e error
 		selected, e = db.Search(search)
 		if e != nil {
+			if errors.Is(e, index.ErrInvalidScope) {
+				return apiError{status: http.StatusBadRequest, code: "invalid_input", message: e.Error()}
+			}
 			return e
 		}
 		if len(selected) == 0 && !any && !raw && index.TermCount(pattern) > 1 {
@@ -560,7 +596,7 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 			selected = selected[:hits]
 		}
 		// Selection and expansion must share a pinned reader snapshot.
-		expanded, e = db.ExpandContextExcludingSessionFamily(selected, before, after, !options.All, search.ExcludeSessionFamilyID)
+		expanded, e = db.ExpandContextScopedExcludingSessionFamily(selected, before, after, !options.All, scope, retrieval.hours, search.ExcludeSessionFamilyID)
 		if e != nil {
 			return e
 		}
@@ -606,6 +642,9 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 		links[item.Message.ID] = item.HitIDs
 	}
 	options.Options.Truncated, options.Options.Relaxed = truncated, relaxed
+	if explain {
+		options.Options.Explanation = searchExplanation(pattern, raw, any, relaxed, q.Get("cwd"), q.Get("session"), excludeSessionFamily, scope, retrieval.hours, retrieval.windowMessages, retrieval.perSession)
+	}
 	wantProvenance, _ := boolParam(q, "provenance")
 	wantVerification, _ := boolParam(q, "verify_source")
 	contextResponse := reading.FromAnnotated(contextMessages, options.Options, focus, wantProvenance || wantVerification)
@@ -614,7 +653,7 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 	for _, result := range contextResponse.Results {
 		results = append(results, output.ContextResult{Result: result, HitIDs: links[result.ID]})
 	}
-	writeJSON(w, http.StatusOK, output.ContextResponse{Query: pattern, Hits: hitResponse.Results, Results: results,
+	writeJSON(w, http.StatusOK, output.ContextResponse{Query: pattern, Hits: hitResponse.Results, Results: results, Explain: contextResponse.Explain,
 		TotalHits: len(selected), Total: len(results), Truncated: contextResponse.Truncated, Relaxed: relaxed, Budget: contextResponse.Budget, OmittedIDs: contextResponse.OmittedIDs})
 }
 
@@ -627,6 +666,11 @@ func (s *Server) handleCommands(w http.ResponseWriter, r *http.Request) {
 	pattern := strings.TrimSpace(q.Get("pattern"))
 	if pattern == "" {
 		writeError(w, http.StatusBadRequest, "invalid_input", "pattern is required")
+		return
+	}
+	scope, err := parseQueryScope(q)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
 		return
 	}
 	limit, err := nonNegativeInt(q, "limit", 20)
@@ -670,7 +714,7 @@ func (s *Server) handleCommands(w http.ResponseWriter, r *http.Request) {
 	}
 	err = s.withDB(r, func(db *index.DB) error {
 		var e error
-		rows, e = db.Commands(index.CommandOptions{Query: pattern, Tool: q.Get("tool"), Match: match, Hours: hours, CWD: q.Get("cwd"), ExcludeSessionFamilyID: excludeSessionFamily, SessionID: q.Get("session"), Limit: queryLimit, IncludeOutput: full || includeOutput})
+		rows, e = db.Commands(index.CommandOptions{Query: pattern, Tool: q.Get("tool"), Match: match, Hours: hours, Scope: scope, CWD: q.Get("cwd"), ExcludeSessionFamilyID: excludeSessionFamily, SessionID: q.Get("session"), Limit: queryLimit, IncludeOutput: full || includeOutput})
 		return e
 	})
 	if err != nil {
@@ -914,6 +958,10 @@ func writeDBError(w http.ResponseWriter, err error) {
 	var apiErr apiError
 	if errors.As(err, &apiErr) {
 		writeError(w, apiErr.status, apiErr.code, apiErr.message)
+		return
+	}
+	if errors.Is(err, index.ErrInvalidScope) {
+		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
 		return
 	}
 	writeError(w, http.StatusInternalServerError, "internal_error", err.Error())

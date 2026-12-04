@@ -80,6 +80,10 @@ search options:
   --limit N             maximum results returned (default 20; 0 = unlimited)
   --window-messages M   only search the newest M messages
   --window-hours H      only search the last H hours (--hours is an alias)
+  --since TIME          inclusive RFC3339Nano timestamp with explicit offset/Z
+  --until TIME          exclusive RFC3339Nano timestamp with explicit offset/Z
+  --exclude-id ID       exclude an exact full message ID (repeatable)
+  --exclude-range A,B   exclude inclusive chronological IDs in one source/session
   --cwd PATH            exact recorded session working directory
   --per-session N       cap hits per session before total limit (0 = no cap)
   --reduce-noise        demote copied skills and echoed search JSON
@@ -89,6 +93,7 @@ search options:
   --any                 match any term (default: every term must appear)
   --raw                 treat the pattern as an FTS5 boolean expression
                         (OR, NOT, NEAR, parens, "quoted phrases")
+  --explain             include actionable query scope diagnostics
 
 read options:
   --before N            messages before it (default 5; ancestors in branch mode)
@@ -110,7 +115,9 @@ activities options:
 
 context options:
   --hits N              number of search hits to expand (default 3)
-  Supports search time windows, --cwd, --per-session and --reduce-noise.
+  Supports search time windows, --since/--until, exclusions, --cwd,
+  --per-session and --reduce-noise. --explain adds scope diagnostics.
+  Filtered expansion can contain fewer neighbors than requested.
   --before N            messages before each hit (default 3)
   --after N             messages after each hit (default 8)
 
@@ -128,6 +135,10 @@ commands options:
   --match MODE          arguments, output, or both (default); one invocation
   --cwd PATH            exact recorded session working directory
   --hours H             only the last H hours
+  --since TIME          inclusive RFC3339Nano timestamp with explicit offset/Z
+  --until TIME          exclusive RFC3339Nano timestamp with explicit offset/Z
+  --exclude-id ID       exclude an exact full message ID (repeatable)
+  --exclude-range A,B   exclude inclusive chronological IDs in one source/session
   --include-current     include the current pi session
   --tool NAME           restrict to one tool (for example Bash)
   --session ID          restrict to one session
@@ -138,6 +149,10 @@ commands options:
 last options:
   --limit N             alias for positional N (explicit 0 = unlimited)
   --cwd PATH            exact recorded session working directory
+  --since TIME          inclusive RFC3339Nano timestamp with explicit offset/Z
+  --until TIME          exclusive RFC3339Nano timestamp with explicit offset/Z
+  --exclude-id ID       exclude an exact full message ID (repeatable)
+  --exclude-range A,B   exclude inclusive chronological IDs in one source/session
 
 output options:
   --format json|text    JSON by default; readable blocks with full IDs in text
@@ -417,9 +432,9 @@ func runLast(args []string, cfg Config, stdout, stderr io.Writer) (err error) {
 	defer func() { err = errors.Join(err, closeIndex(db)) }()
 
 	msgs, err := db.Last(index.LastOptions{
-		N: count, Hours: q.hours, CWD: q.cwd, SessionID: f.session, Type: *msgType, ProseOnly: !f.all, PreviewLength: f.indexPreviewLength()})
+		N: count, Hours: q.hours, CWD: q.cwd, SessionID: f.session, Type: *msgType, Scope: q.scope, ProseOnly: !f.all, PreviewLength: f.indexPreviewLength()})
 	if err != nil {
-		return err
+		return scopeUsageError(err)
 	}
 	if err := provenance.annotate(db, msgs); err != nil {
 		return err
@@ -436,6 +451,7 @@ func runSearch(args []string, cfg Config, stdout, stderr io.Writer) (err error) 
 	any := f.set.Bool("any", false, "match any term rather than all of them")
 	raw := f.set.Bool("raw", false, "pass the pattern to FTS5 as a boolean expression")
 	includeCurrent := f.set.Bool("include-current", false, "include the current session in search results")
+	explain := f.set.Bool("explain", false, "include actionable query scope diagnostics")
 
 	if len(args) == 0 {
 		return fmt.Errorf("%w: search needs a pattern", errUsage)
@@ -484,6 +500,7 @@ func runSearch(args []string, cfg Config, stdout, stderr io.Writer) (err error) 
 		Limit:          queryLimit,
 		WindowMessages: q.windowMessages,
 		WindowHours:    q.hours,
+		Scope:          q.scope,
 		CWD:            q.cwd, PerSession: q.perSession, ReduceNoise: q.reduceNoise,
 		SessionID:              f.session,
 		ExcludeSessionFamilyID: excludeSessionFamily,
@@ -498,7 +515,7 @@ func runSearch(args []string, cfg Config, stdout, stderr io.Writer) (err error) 
 			return fmt.Errorf("%w: %w\n  quote punctuation in a raw query, "+
 				`e.g. "display.cpp" NOT proxy`, errUsage, err)
 		}
-		return err
+		return scopeUsageError(err)
 	}
 
 	// A multi-term query that matches nothing is usually over-constrained
@@ -528,6 +545,9 @@ func runSearch(args []string, cfg Config, stdout, stderr io.Writer) (err error) 
 
 	opts := f.outputOptions(truncated)
 	opts.Relaxed = relaxed
+	if *explain {
+		opts.Explanation = searchExplanation(pattern, *raw, *any, relaxed, q.cwd, f.session, excludeSessionFamily, q.scope, q.hours, q.windowMessages, q.perSession)
+	}
 	return f.emit(stdout, stderr, msgs, opts)
 }
 
@@ -653,6 +673,7 @@ func runContext(args []string, cfg Config, stdout, stderr io.Writer) (err error)
 	raw := f.set.Bool("raw", false, "pass the pattern to FTS5 as a boolean expression")
 	msgType := f.set.String("type", "", "restrict to a message type")
 	includeCurrent := f.set.Bool("include-current", false, "include the current session")
+	explain := f.set.Bool("explain", false, "include actionable query scope diagnostics")
 	if len(args) == 0 {
 		return fmt.Errorf("%w: context needs a pattern", errUsage)
 	}
@@ -691,7 +712,7 @@ func runContext(args []string, cfg Config, stdout, stderr io.Writer) (err error)
 		excludeSessionFamily = currentSessionID()
 	}
 	search := index.SearchOptions{Query: pattern, Limit: queryLimit, SessionID: f.session,
-		CWD: q.cwd, WindowHours: q.hours, WindowMessages: q.windowMessages, PerSession: q.perSession, ReduceNoise: q.reduceNoise,
+		CWD: q.cwd, WindowHours: q.hours, WindowMessages: q.windowMessages, Scope: q.scope, PerSession: q.perSession, ReduceNoise: q.reduceNoise,
 		ExcludeSessionFamilyID: excludeSessionFamily, Type: *msgType,
 		ProseOnly: !f.all, Any: *any, Raw: *raw, PreviewLength: f.indexPreviewLength(), MatchOffsets: f.full}
 	selected, err := db.Search(search)
@@ -699,14 +720,14 @@ func runContext(args []string, cfg Config, stdout, stderr io.Writer) (err error)
 		if errors.Is(err, index.ErrBadQuery) {
 			return fmt.Errorf("%w: %w", errUsage, err)
 		}
-		return err
+		return scopeUsageError(err)
 	}
 	relaxed := false
 	if len(selected) == 0 && !*any && !*raw && index.TermCount(pattern) > 1 {
 		search.Any = true
 		selected, err = db.Search(search)
 		if err != nil {
-			return err
+			return scopeUsageError(err)
 		}
 		relaxed = len(selected) > 0
 	}
@@ -718,9 +739,9 @@ func runContext(args []string, cfg Config, stdout, stderr io.Writer) (err error)
 		fmt.Fprintf(stderr, "cc-search: no message contained every term; relaxed to any term (%d results). These are related, not exact.\n", len(selected))
 	}
 
-	expanded, err := db.ExpandContextExcludingSessionFamily(selected, *before, *after, !f.all, search.ExcludeSessionFamilyID)
+	expanded, err := db.ExpandContextScopedExcludingSessionFamily(selected, *before, *after, !f.all, q.scope, q.hours, search.ExcludeSessionFamilyID)
 	if err != nil {
-		return err
+		return scopeUsageError(err)
 	}
 	contextMessages := make([]transcript.Message, 0, len(expanded))
 	links := make(map[string][]string, len(expanded))
@@ -743,6 +764,9 @@ func runContext(args []string, cfg Config, stdout, stderr io.Writer) (err error)
 	}
 	contextOptions := f.outputOptions(truncated)
 	contextOptions.Relaxed = relaxed
+	if *explain {
+		contextOptions.Explanation = searchExplanation(pattern, *raw, *any, relaxed, q.cwd, f.session, excludeSessionFamily, q.scope, q.hours, q.windowMessages, q.perSession)
+	}
 	contextResponse, err := reading.Format(db, contextMessages, contextOptions, focus, flagBool(f, "provenance"), flagBool(f, "verify-source"))
 	if err != nil {
 		return err
@@ -752,7 +776,7 @@ func runContext(args []string, cfg Config, stdout, stderr io.Writer) (err error)
 	for _, result := range contextResponse.Results {
 		results = append(results, output.ContextResult{Result: result, HitIDs: links[result.ID]})
 	}
-	response := output.ContextResponse{Query: pattern, Hits: hitResponse.Results, Results: results,
+	response := output.ContextResponse{Query: pattern, Hits: hitResponse.Results, Results: results, Explain: contextResponse.Explain,
 		TotalHits: len(selected), Total: len(results), Truncated: contextResponse.Truncated,
 		Relaxed: relaxed, Budget: contextResponse.Budget, OmittedIDs: contextResponse.OmittedIDs}
 	if response.Budget.Dropped > 0 {
@@ -808,9 +832,9 @@ func runCommands(args []string, cfg Config, stdout, stderr io.Writer) (err error
 	if f.session == "" && !*includeCurrent {
 		excludeSessionFamily = currentSessionID()
 	}
-	rows, err := db.Commands(index.CommandOptions{Query: pattern, Tool: *tool, Match: *match, CWD: q.cwd, Hours: q.hours, ExcludeSessionFamilyID: excludeSessionFamily, SessionID: f.session, Limit: queryLimit, IncludeOutput: f.full || *includeOutput || *outputFlag})
+	rows, err := db.Commands(index.CommandOptions{Query: pattern, Tool: *tool, Match: *match, CWD: q.cwd, Hours: q.hours, Scope: q.scope, ExcludeSessionFamilyID: excludeSessionFamily, SessionID: f.session, Limit: queryLimit, IncludeOutput: f.full || *includeOutput || *outputFlag})
 	if err != nil {
-		return err
+		return scopeUsageError(err)
 	}
 	truncated := *limit > 0 && len(rows) > *limit
 	if truncated {

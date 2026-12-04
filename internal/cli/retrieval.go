@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"time"
 
+	"github.com/amuldowney/cc-search/internal/index"
 	"github.com/amuldowney/cc-search/internal/output"
 	"github.com/amuldowney/cc-search/internal/transcript"
 )
@@ -73,11 +76,43 @@ type retrievalFlags struct {
 	cwd                                            string
 	hours, windowHours, windowMessages, perSession int
 	reduceNoise                                    bool
+	sinceText, untilText                           string
+	sinceSet, untilSet                             bool
+	excludedIDs, excludedRanges                    []string
+	scope                                          index.QueryScope
 }
 
 func newRetrievalFlags(f *commonFlags, relevance bool) *retrievalFlags {
 	q := &retrievalFlags{}
 	f.set.StringVar(&q.cwd, "cwd", "", "exact session working-directory filter")
+	f.set.Func("since", "inclusive RFC3339Nano lower timestamp with explicit offset/Z", func(value string) error {
+		if q.sinceSet {
+			return fmt.Errorf("--since may be specified only once")
+		}
+		q.sinceText, q.sinceSet = value, true
+		return nil
+	})
+	f.set.Func("until", "exclusive RFC3339Nano upper timestamp with explicit offset/Z", func(value string) error {
+		if q.untilSet {
+			return fmt.Errorf("--until may be specified only once")
+		}
+		q.untilText, q.untilSet = value, true
+		return nil
+	})
+	f.set.Func("exclude-id", "exclude one exact full message ID (repeatable)", func(value string) error {
+		if len(q.excludedIDs)+len(q.excludedRanges) >= index.MaxScopeSelectors {
+			return fmt.Errorf("at most %d exclusion selectors are allowed", index.MaxScopeSelectors)
+		}
+		q.excludedIDs = append(q.excludedIDs, value)
+		return nil
+	})
+	f.set.Func("exclude-range", "exclude inclusive chronological START_ID,END_ID bounds (repeatable)", func(value string) error {
+		if len(q.excludedIDs)+len(q.excludedRanges) >= index.MaxScopeSelectors {
+			return fmt.Errorf("at most %d exclusion selectors are allowed", index.MaxScopeSelectors)
+		}
+		q.excludedRanges = append(q.excludedRanges, value)
+		return nil
+	})
 	f.set.IntVar(&q.hours, "hours", 0, "only the last H hours (alias for --window-hours)")
 	f.set.IntVar(&q.windowHours, "window-hours", 0, "only the last H hours")
 	if relevance {
@@ -95,5 +130,52 @@ func (q *retrievalFlags) resolve(f *commonFlags) error {
 	if !f.visited("hours") {
 		q.hours = q.windowHours
 	}
+	var sinceText, untilText *string
+	if q.sinceSet {
+		sinceText = &q.sinceText
+	}
+	if q.untilSet {
+		untilText = &q.untilText
+	}
+	scope, err := index.ParseQueryScope(sinceText, untilText, q.excludedIDs, q.excludedRanges)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errUsage, err)
+	}
+	q.scope = scope
 	return nil
+}
+
+func scopeUsageError(err error) error {
+	if errors.Is(err, index.ErrInvalidScope) {
+		return fmt.Errorf("%w: %w", errUsage, err)
+	}
+	return err
+}
+
+func searchExplanation(query string, raw, any, relaxed bool, cwd, session, excludedSession string, scope index.QueryScope, windowHours, windowMessages, perSession int) *output.SearchExplanation {
+	mode, effectiveMode := "literal", "AND"
+	if raw {
+		mode, effectiveMode = "raw", "RAW"
+	} else if any {
+		mode, effectiveMode = "any", "OR"
+	} else if relaxed {
+		effectiveMode = "OR"
+	}
+	formatMillis := func(value *int64) string {
+		if value == nil {
+			return ""
+		}
+		return time.UnixMilli(*value).UTC().Format(time.RFC3339Nano)
+	}
+	ranges := make([]string, 0, len(scope.ExcludedRanges))
+	for _, excluded := range scope.ExcludedRanges {
+		ranges = append(ranges, excluded.StartID+","+excluded.EndID)
+	}
+	return &output.SearchExplanation{
+		Query: query, Mode: mode, Any: any, EffectiveMode: effectiveMode, Relaxed: relaxed,
+		SourceCWD: cwd, SessionID: session, ExcludedSessionID: excludedSession,
+		Since: formatMillis(scope.Since), Until: formatMillis(scope.Until),
+		ExcludedIDs: append([]string(nil), scope.ExcludedIDs...), ExcludedRanges: ranges,
+		WindowHours: windowHours, WindowMessages: windowMessages, PerSession: perSession,
+	}
 }

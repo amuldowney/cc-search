@@ -158,6 +158,7 @@ type LastOptions struct {
 	SessionID string
 	CWD       string
 	Type      string
+	Scope     QueryScope
 	ProseOnly bool
 	// PreviewLength uses cached bodies up to 512 runes; zero or larger values use full bodies.
 	PreviewLength int
@@ -186,6 +187,8 @@ type SearchOptions struct {
 	CWD string
 	// PerSession limits each session before the overall Limit; zero means no cap.
 	PerSession int
+	// Scope restricts messages by absolute time and explicit caller exclusions.
+	Scope QueryScope
 	// ReduceNoise demotes copied skill frontmatter and echoed cc-search response JSON.
 	ReduceNoise bool
 	// MatchOffsets hydrates source-view match spans only for selected full-body hits.
@@ -1222,6 +1225,10 @@ func activityJoins(alias string) string {
 
 // Last returns the most recent messages, newest first.
 func (d *DB) Last(opts LastOptions) ([]transcript.Message, error) {
+	scope, err := d.prepareScope(opts.Scope)
+	if err != nil {
+		return nil, err
+	}
 	compact := opts.PreviewLength > 0 && opts.PreviewLength <= maxCompactPreviewLength
 	query := `SELECT ` + selectColumns("m", compact) + ` FROM messages m
 		LEFT JOIN message_projections p ON p.messageId = m.id` + activityJoins("m") + ` WHERE 1 = 1`
@@ -1242,6 +1249,9 @@ func (d *DB) Last(opts LastOptions) ([]transcript.Message, error) {
 	if opts.ProseOnly {
 		query += ` AND m.prose != ''`
 	}
+	scopeSQL, scopeArgs := scope.predicate("m")
+	query += scopeSQL
+	args = append(args, scopeArgs...)
 	if opts.Hours > 0 {
 		query += ` AND m.timestamp >= ?`
 		args = append(args, since(opts.Hours))
@@ -1259,6 +1269,10 @@ func (d *DB) Last(opts LastOptions) ([]transcript.Message, error) {
 func (d *DB) Search(opts SearchOptions) ([]transcript.Message, error) {
 	if opts.PerSession < 0 {
 		return nil, errors.New("per-session limit must be non-negative")
+	}
+	scope, err := d.prepareScope(opts.Scope)
+	if err != nil {
+		return nil, err
 	}
 	match := ftsQuery(opts.Query, opts.Any)
 	if opts.Raw {
@@ -1302,6 +1316,9 @@ func (d *DB) Search(opts SearchOptions) ([]transcript.Message, error) {
 			window += ` AND timestamp >= ?`
 			args = append(args, since(opts.WindowHours))
 		}
+		windowScopeSQL, windowScopeArgs := scope.predicate("messages")
+		window += windowScopeSQL
+		args = append(args, windowScopeArgs...)
 		window += ` ORDER BY timestamp DESC LIMIT ?`
 		args = append(args, opts.WindowMessages)
 		candidateWhere += ` AND m.rowid IN (` + window + `)`
@@ -1327,6 +1344,9 @@ func (d *DB) Search(opts SearchOptions) ([]transcript.Message, error) {
 		candidateWhere += ` AND m.type = ?`
 		args = append(args, opts.Type)
 	}
+	scopeSQL, scopeArgs := scope.predicate("m")
+	candidateWhere += scopeSQL
+	args = append(args, scopeArgs...)
 
 	noise := "0"
 	if opts.ReduceNoise {
@@ -1664,6 +1684,7 @@ type CommandOptions struct {
 	Match         string // empty or "both", "arguments", or "output"
 	CWD           string
 	Hours         int
+	Scope         QueryScope
 	// ExcludeSessionID removes one session unless SessionID explicitly selects it.
 	ExcludeSessionID string
 	// ExcludeSessionFamilyID removes the recorded connected family unless selected explicitly.
@@ -1683,6 +1704,10 @@ type CommandRecord struct {
 // Commands returns indexed tool invocations newest first. Full output is read
 // only for selected invocations when IncludeOutput is requested.
 func (d *DB) Commands(opts CommandOptions) ([]CommandRecord, error) {
+	scope, err := d.prepareScope(opts.Scope)
+	if err != nil {
+		return nil, err
+	}
 	match := opts.Match
 	if match == "" {
 		match = "both"
@@ -1732,6 +1757,9 @@ func (d *DB) Commands(opts CommandOptions) ([]CommandRecord, error) {
 		query += ` AND i.timestamp >= ?`
 		args = append(args, since(opts.Hours))
 	}
+	scopeSQL, scopeArgs := scope.predicate("m")
+	query += scopeSQL
+	args = append(args, scopeArgs...)
 	query += ` ORDER BY i.timestamp DESC, i.messageId, i.invocationId`
 	if opts.Limit > 0 {
 		query += ` LIMIT ?`
@@ -1823,9 +1851,42 @@ type ContextMessage struct {
 
 // ExpandContext expands selected hits and deduplicates overlapping windows.
 func (d *DB) ExpandContext(hits []transcript.Message, before, after int, proseOnly bool) ([]ContextMessage, error) {
+	return d.expandContext(hits, before, after, proseOnly, nil)
+}
+
+// ExpandContextScoped expands hits without reintroducing excluded messages or
+// rows outside the effective absolute/relative time scope. Filtered expansion
+// can contain fewer neighbors than requested.
+func (d *DB) ExpandContextScoped(hits []transcript.Message, before, after int, proseOnly bool, scope QueryScope, hours int) ([]ContextMessage, error) {
+	if hours == 0 && scope.empty() {
+		return d.ExpandContext(hits, before, after, proseOnly)
+	}
+	if hours < 0 {
+		return nil, errors.New("hours must be non-negative")
+	}
+	prepared, err := d.prepareScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	if hours > 0 {
+		hourSince := since(hours)
+		if prepared.Since == nil || hourSince > *prepared.Since {
+			prepared.Since = &hourSince
+		}
+	}
+	return d.expandContext(hits, before, after, proseOnly, &prepared)
+}
+
+func (d *DB) expandContext(hits []transcript.Message, before, after int, proseOnly bool, scope *preparedScope) ([]ContextMessage, error) {
 	byKey := map[string]*ContextMessage{}
 	for _, hit := range hits {
-		messages, err := d.Around(hit.ID, before, after, proseOnly)
+		var messages []transcript.Message
+		var err error
+		if scope == nil {
+			messages, err = d.Around(hit.ID, before, after, proseOnly)
+		} else {
+			messages, err = d.aroundScoped(hit.ID, before, after, proseOnly, *scope)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -1891,6 +1952,52 @@ func (d *DB) ExpandContextExcludingSessionFamily(hits []transcript.Message, befo
 		}
 	}
 	return filtered, nil
+}
+
+func (d *DB) aroundScoped(id string, before, after int, proseOnly bool, scope preparedScope) ([]transcript.Message, error) {
+	target, rowid, err := d.resolve(id)
+	if err != nil {
+		return nil, err
+	}
+	targetScopeSQL, targetScopeArgs := scope.predicate("messages")
+	var allowed int
+	if err := d.sql.QueryRow(`SELECT 1 FROM messages WHERE id = ?`+targetScopeSQL, append([]any{id}, targetScopeArgs...)...).Scan(&allowed); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	filter := ""
+	if proseOnly {
+		filter = ` AND m.prose != ''`
+	}
+	addScope := func(query string, args []any) (string, []any) {
+		scopeSQL, scopeArgs := scope.predicate("m")
+		return query + scopeSQL, append(args, scopeArgs...)
+	}
+	earlierQuery := `SELECT ` + selectColumns("m", false) + ` FROM messages m LEFT JOIN message_projections p ON p.messageId = m.id` + activityJoins("m") + `
+		WHERE m.sessionId = ? AND (m.timestamp < ? OR (m.timestamp = ? AND m.rowid < ?))` + filter
+	earlierArgs := []any{target.SessionID, target.Timestamp, target.Timestamp, rowid}
+	earlierQuery, earlierArgs = addScope(earlierQuery, earlierArgs)
+	earlier, err := d.collect(earlierQuery+` ORDER BY m.timestamp DESC, m.rowid DESC LIMIT ?`, false, append(earlierArgs, before)...)
+	if err != nil {
+		return nil, err
+	}
+	slices.Reverse(earlier)
+
+	laterQuery := `SELECT ` + selectColumns("m", false) + ` FROM messages m LEFT JOIN message_projections p ON p.messageId = m.id` + activityJoins("m") + `
+		WHERE m.sessionId = ? AND (m.timestamp > ? OR (m.timestamp = ? AND m.rowid > ?))` + filter
+	laterArgs := []any{target.SessionID, target.Timestamp, target.Timestamp, rowid}
+	laterQuery, laterArgs = addScope(laterQuery, laterArgs)
+	later, err := d.collect(laterQuery+` ORDER BY m.timestamp ASC, m.rowid ASC LIMIT ?`, false, append(laterArgs, after)...)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]transcript.Message, 0, len(earlier)+1+len(later))
+	out = append(out, earlier...)
+	out = append(out, target)
+	return append(out, later...), nil
 }
 
 // IndexInfo reports derived-index counts and, when requested, transcript files.

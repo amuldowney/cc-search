@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/amuldowney/cc-search/internal/transcript"
 )
 
 // sessionFamilyIDs follows only recorded parent/child metadata and returns the
@@ -202,6 +204,39 @@ func sessionExclusions(d *DB, selectedSession, familySession, directSession stri
 		}
 	}
 	return ids, nil
+}
+
+// ExpandContextScopedExcludingSessionFamily composes caller-selected seen/time
+// scopes with the recorded execution-family boundary before exposing context.
+func (d *DB) ExpandContextScopedExcludingSessionFamily(hits []transcript.Message, before, after int, proseOnly bool, scope QueryScope, hours int, familyID string) ([]ContextMessage, error) {
+	if familyID == "" {
+		return d.ExpandContextScoped(hits, before, after, proseOnly, scope, hours)
+	}
+	family, err := d.sessionFamilyIDs(familyID)
+	if err != nil {
+		return nil, err
+	}
+	excluded := make(map[string]bool, len(family))
+	for _, id := range family {
+		excluded[id] = true
+	}
+	filteredHits := make([]transcript.Message, 0, len(hits))
+	for _, hit := range hits {
+		if !excluded[hit.SessionID] {
+			filteredHits = append(filteredHits, hit)
+		}
+	}
+	expanded, err := d.ExpandContextScoped(filteredHits, before, after, proseOnly, scope, hours)
+	if err != nil {
+		return nil, err
+	}
+	out := expanded[:0]
+	for _, item := range expanded {
+		if !excluded[item.Message.SessionID] {
+			out = append(out, item)
+		}
+	}
+	return out, nil
 }
 
 func sessionExclusionClause(column string, excluded []string) (string, []any) {

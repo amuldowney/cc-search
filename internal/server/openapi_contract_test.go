@@ -130,10 +130,10 @@ func TestOpenAPIRetrievalControls(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, names := range map[string][]string{
-		"/v1/search":   {"CWD", "Hours", "PerSession", "ReduceNoise"},
-		"/v1/context":  {"CWD", "Hours", "WindowHours", "WindowMessages", "PerSession", "ReduceNoise"},
-		"/v1/commands": {"CWD", "Hours", "IncludeCurrent", "CommandMatch"},
-		"/v1/last":     {"CWD", "WindowHours", "limit"},
+		"/v1/search":   {"CWD", "Hours", "PerSession", "ReduceNoise", "Since", "Until", "ExcludeID", "ExcludeRange", "Explain"},
+		"/v1/context":  {"CWD", "Hours", "WindowHours", "WindowMessages", "PerSession", "ReduceNoise", "Since", "Until", "ExcludeID", "ExcludeRange", "Explain"},
+		"/v1/commands": {"CWD", "Hours", "IncludeCurrent", "CommandMatch", "Since", "Until", "ExcludeID", "ExcludeRange"},
+		"/v1/last":     {"CWD", "WindowHours", "limit", "Since", "Until", "ExcludeID", "ExcludeRange"},
 	} {
 		for _, name := range names {
 			found := false
@@ -143,6 +143,28 @@ func TestOpenAPIRetrievalControls(t *testing.T) {
 			if !found {
 				t.Errorf("%s missing %s", path, name)
 			}
+		}
+	}
+}
+
+func TestOpenAPIExplainIsOptionalOnSearchAndContext(t *testing.T) {
+	var document struct {
+		Components struct {
+			Schemas map[string]json.RawMessage `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(openAPIDocument, &document); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"MessageResponse", "ContextResponse"} {
+		var schema struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		}
+		if err := json.Unmarshal(document.Components.Schemas[name], &schema); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := schema.Properties["explain"]; !ok {
+			t.Errorf("%s missing optional explain diagnostics", name)
 		}
 	}
 }

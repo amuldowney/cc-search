@@ -26,7 +26,8 @@
               }
             }
           }
-        }
+        },
+        "parameters": []
       }
     },
     "/v1/health": {
@@ -43,7 +44,8 @@
               }
             }
           }
-        }
+        },
+        "parameters": []
       }
     },
     "/v1/search": {
@@ -109,6 +111,21 @@
           },
           {
             "$ref": "#/components/parameters/VerifySource"
+          },
+          {
+            "$ref": "#/components/parameters/Since"
+          },
+          {
+            "$ref": "#/components/parameters/Until"
+          },
+          {
+            "$ref": "#/components/parameters/ExcludeID"
+          },
+          {
+            "$ref": "#/components/parameters/ExcludeRange"
+          },
+          {
+            "$ref": "#/components/parameters/Explain"
           }
         ],
         "responses": {
@@ -179,6 +196,18 @@
           },
           {
             "$ref": "#/components/parameters/VerifySource"
+          },
+          {
+            "$ref": "#/components/parameters/Since"
+          },
+          {
+            "$ref": "#/components/parameters/Until"
+          },
+          {
+            "$ref": "#/components/parameters/ExcludeID"
+          },
+          {
+            "$ref": "#/components/parameters/ExcludeRange"
           }
         ],
         "responses": {
@@ -512,6 +541,21 @@
           },
           {
             "$ref": "#/components/parameters/VerifySource"
+          },
+          {
+            "$ref": "#/components/parameters/Since"
+          },
+          {
+            "$ref": "#/components/parameters/Until"
+          },
+          {
+            "$ref": "#/components/parameters/ExcludeID"
+          },
+          {
+            "$ref": "#/components/parameters/ExcludeRange"
+          },
+          {
+            "$ref": "#/components/parameters/Explain"
           }
         ],
         "responses": {
@@ -585,6 +629,18 @@
           },
           {
             "$ref": "#/components/parameters/CommandMatch"
+          },
+          {
+            "$ref": "#/components/parameters/Since"
+          },
+          {
+            "$ref": "#/components/parameters/Until"
+          },
+          {
+            "$ref": "#/components/parameters/ExcludeID"
+          },
+          {
+            "$ref": "#/components/parameters/ExcludeRange"
           }
         ],
         "responses": {
@@ -667,7 +723,8 @@
           "500": {
             "$ref": "#/components/responses/InternalError"
           }
-        }
+        },
+        "parameters": []
       }
     }
   },
@@ -975,6 +1032,63 @@
           "pattern": "^[a-fA-F0-9]{64}$"
         },
         "description": "Expected opaque range source/view version returned by a previous range read. Hash verification rejects changed/unavailable sources or a different normalized view; requires through."
+      },
+      "Since": {
+        "name": "since",
+        "in": "query",
+        "description": "Inclusive lower timestamp (RFC3339Nano, explicit offset or Z). Intersects with hours/window_hours.",
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "Until": {
+        "name": "until",
+        "in": "query",
+        "description": "Exclusive upper timestamp (RFC3339Nano, explicit offset or Z).",
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "ExcludeID": {
+        "name": "exclude_id",
+        "in": "query",
+        "description": "Exact full message ID to exclude; repeat the parameter. Maximum 128 exclusion selectors total; each ID is at most 512 bytes.",
+        "style": "form",
+        "explode": true,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      },
+      "ExcludeRange": {
+        "name": "exclude_range",
+        "in": "query",
+        "description": "Inclusive chronological START_ID,END_ID bounds in one indexed source and session; IDs may be exact or unique prefixes. Repeat the parameter. Maximum 128 exclusion selectors total; each bound is at most 512 bytes.",
+        "style": "form",
+        "explode": true,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^,]+,[^,]+$",
+            "maxLength": 1025
+          }
+        }
+      },
+      "Explain": {
+        "name": "explain",
+        "in": "query",
+        "description": "Opt in to actionable query and scope diagnostics.",
+        "schema": {
+          "type": "boolean",
+          "default": false
+        }
       }
     },
     "responses": {
@@ -1177,6 +1291,9 @@
               "type": "string"
             },
             "description": "Full IDs of selected messages dropped by the body budget."
+          },
+          "explain": {
+            "$ref": "#/components/schemas/SearchExplanation"
           }
         }
       },
@@ -1224,7 +1341,8 @@
       },
       "OpenApiDocument": {
         "type": "object",
-        "additionalProperties": true
+        "additionalProperties": true,
+        "properties": {}
       },
       "Session": {
         "type": "object",
@@ -1446,7 +1564,8 @@
               }
             }
           }
-        ]
+        ],
+        "properties": {}
       },
       "ContextResponse": {
         "type": "object",
@@ -1498,6 +1617,9 @@
               "type": "string"
             },
             "description": "Full IDs of selected messages dropped by the body budget."
+          },
+          "explain": {
+            "$ref": "#/components/schemas/SearchExplanation"
           }
         }
       },
@@ -1622,7 +1744,8 @@
               }
             }
           }
-        ]
+        ],
+        "properties": {}
       },
       "Freshness": {
         "type": "object",
@@ -1836,6 +1959,87 @@
           "nextId": {
             "type": "string",
             "description": "First omitted/next bounded message. Finish per-message cursors, then resume with through and source_version; no silent skipped rows."
+          }
+        }
+      },
+      "SearchExplanation": {
+        "type": "object",
+        "description": "Opt-in effective query and caller-selected scope diagnostics; not a claim of complete corpus coverage.",
+        "required": [
+          "query",
+          "mode",
+          "any",
+          "effectiveMode",
+          "relaxed",
+          "sourceCwd",
+          "sessionId"
+        ],
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "literal",
+              "any",
+              "raw"
+            ]
+          },
+          "any": {
+            "type": "boolean"
+          },
+          "effectiveMode": {
+            "type": "string",
+            "enum": [
+              "AND",
+              "OR",
+              "RAW"
+            ]
+          },
+          "relaxed": {
+            "type": "boolean"
+          },
+          "sourceCwd": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "excludedSessionId": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "excludedIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "excludedRanges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "windowHours": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "windowMessages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "perSession": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       }

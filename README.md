@@ -174,8 +174,26 @@ activity metadata. `--include-current` restores the family, and an explicit
 - `--reduce-noise`: opt-in demotion of likely copied skill documents and
   echoed search-result JSON. It never removes matches and is not a trust filter.
 - `--hours H`: alias for `--window-hours` on search/context; also works on last
-  and commands. `last --limit N` aliases positional N; explicit zero is unlimited.
-  Conflicting aliases and negative counts are rejected before opening the index.
+  and commands. It intersects with absolute time bounds; it never replaces them.
+  `last --limit N` aliases positional N; explicit zero is unlimited. Conflicting
+  aliases and negative counts are rejected before opening the index.
+- `--since TIME` / `--until TIME`: absolute RFC3339Nano timestamps with an
+  explicit offset or `Z`; since is inclusive, until exclusive. Equal or reversed
+  intervals are invalid. The index stores milliseconds, so sub-millisecond
+  timestamp precision is reduced to the index's millisecond resolution.
+- `--exclude-id ID`: exclude an exact full message ID (repeatable).
+  `--exclude-range START_ID,END_ID`: exclude the inclusive chronological range;
+  exact IDs or unique prefixes are accepted for bounds, which must be forward
+  and in the same indexed source and session. IDs are capped at 512 bytes, and
+  at most 128 exclusion selectors (IDs plus ranges) are accepted. These are explicit caller-controlled seen
+  state, not a persistent visited set, privacy filter, or project/branch scope.
+- Context expansion applies these same time and exclusion filters, so it can
+  return fewer neighbors than `--before`/`--after` request. For commands, scope
+  applies to the invocation message/time only; when output is requested, its
+  exact paired output remains attached and is not independently filtered.
+- `--explain` on search/context (API `explain=true`) opts into query and effective
+  scope diagnostics; ordinary responses remain compact. The API uses
+  `since`, `until`, and repeatable `exclude_id` / `exclude_range` parameters.
 - `commands --match arguments|output|both`: search one invocation's tool name/
   arguments and/or its paired output, not unrelated siblings or surrounding
   prose. `--include-output` only affects display.

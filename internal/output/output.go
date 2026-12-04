@@ -56,10 +56,11 @@ type ReadRange struct {
 
 // Response is the top-level JSON document.
 type Response struct {
-	Results    []Result    `json:"results"`
-	Total      int         `json:"total"`
-	Truncated  bool        `json:"truncated"`
-	Navigation *Navigation `json:"navigation,omitempty"`
+	Results    []Result           `json:"results"`
+	Total      int                `json:"total"`
+	Truncated  bool               `json:"truncated"`
+	Navigation *Navigation        `json:"navigation,omitempty"`
+	Explain    *SearchExplanation `json:"explain,omitempty"`
 	// Relaxed reports that no message contained every term, so the search fell
 	// back to matching any of them. These are related hits, not exact ones.
 	Relaxed    bool       `json:"relaxed"`
@@ -142,20 +143,41 @@ type Command struct {
 // ContextResponse contains the selected search hits and one deduplicated
 // expansion of all of their surrounding windows.
 type ContextResponse struct {
-	Query      string          `json:"query"`
-	Hits       []Result        `json:"hits"`
-	Results    []ContextResult `json:"results"`
-	TotalHits  int             `json:"totalHits"`
-	Total      int             `json:"total"`
-	Truncated  bool            `json:"truncated"`
-	Relaxed    bool            `json:"relaxed"`
-	Budget     Budget          `json:"budget"`
-	OmittedIDs []string        `json:"omittedIds,omitempty"`
+	Query      string             `json:"query"`
+	Hits       []Result           `json:"hits"`
+	Results    []ContextResult    `json:"results"`
+	TotalHits  int                `json:"totalHits"`
+	Total      int                `json:"total"`
+	Truncated  bool               `json:"truncated"`
+	Relaxed    bool               `json:"relaxed"`
+	Budget     Budget             `json:"budget"`
+	OmittedIDs []string           `json:"omittedIds,omitempty"`
+	Explain    *SearchExplanation `json:"explain,omitempty"`
 }
 
 type ContextResult struct {
 	Result
 	HitIDs []string `json:"hitIds,omitempty"`
+}
+
+// SearchExplanation reports the caller-selected query scope; it does not claim
+// complete corpus coverage or a count beyond results returned in this response.
+type SearchExplanation struct {
+	Query             string   `json:"query"`
+	Mode              string   `json:"mode"`
+	Any               bool     `json:"any"`
+	EffectiveMode     string   `json:"effectiveMode"`
+	Relaxed           bool     `json:"relaxed"`
+	SourceCWD         string   `json:"sourceCwd"`
+	SessionID         string   `json:"sessionId"`
+	ExcludedSessionID string   `json:"excludedSessionId,omitempty"`
+	Since             string   `json:"since,omitempty"`
+	Until             string   `json:"until,omitempty"`
+	ExcludedIDs       []string `json:"excludedIds,omitempty"`
+	ExcludedRanges    []string `json:"excludedRanges,omitempty"`
+	WindowHours       int      `json:"windowHours,omitempty"`
+	WindowMessages    int      `json:"windowMessages,omitempty"`
+	PerSession        int      `json:"perSession,omitempty"`
 }
 
 // InfoResponse reports index and executable diagnostics.
@@ -226,6 +248,7 @@ func (b Budget) Hit() bool { return b.Dropped > 0 || b.Shrunk }
 type Options struct {
 	PreviewLength int
 	Full          bool
+	Explanation   *SearchExplanation
 	Truncated     bool
 	Relaxed       bool
 	// UseProse renders each result from what was said rather than from the
@@ -278,6 +301,7 @@ func Format(msgs []transcript.Message, opts Options) Response {
 
 	resp := Response{
 		Results:   []Result{},
+		Explain:   opts.Explanation,
 		Truncated: opts.Truncated,
 		Relaxed:   opts.Relaxed,
 		Budget:    Budget{Limit: opts.Budget, Dropped: len(msgs) - keep},

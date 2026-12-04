@@ -5,6 +5,10 @@ import (
 	"net/url"
 
 	"github.com/amuldowney/cc-search/internal/transcript"
+	"time"
+
+	"github.com/amuldowney/cc-search/internal/index"
+	"github.com/amuldowney/cc-search/internal/output"
 )
 
 func aliasedInt(q url.Values, name, alias string, fallback int) (int, error) {
@@ -61,6 +65,61 @@ type provenanceAnnotator interface {
 type retrievalOptions struct {
 	hours, windowMessages, perSession int
 	reduceNoise                       bool
+}
+
+func parseQueryScope(q url.Values) (index.QueryScope, error) {
+	date := func(name string) (*string, error) {
+		values, present := q[name]
+		if !present {
+			return nil, nil
+		}
+		if len(values) != 1 {
+			return nil, fmt.Errorf("%s may be specified only once", name)
+		}
+		return &values[0], nil
+	}
+	sinceText, err := date("since")
+	if err != nil {
+		return index.QueryScope{}, err
+	}
+	untilText, err := date("until")
+	if err != nil {
+		return index.QueryScope{}, err
+	}
+	excludedIDs := q["exclude_id"]
+	excludedRanges := q["exclude_range"]
+	if len(excludedIDs)+len(excludedRanges) > index.MaxScopeSelectors {
+		return index.QueryScope{}, fmt.Errorf("at most %d exclusion selectors are allowed", index.MaxScopeSelectors)
+	}
+	return index.ParseQueryScope(sinceText, untilText, excludedIDs, excludedRanges)
+}
+
+func searchExplanation(query string, raw, any, relaxed bool, cwd, session, excludedSession string, scope index.QueryScope, windowHours, windowMessages, perSession int) *output.SearchExplanation {
+	mode, effectiveMode := "literal", "AND"
+	if raw {
+		mode, effectiveMode = "raw", "RAW"
+	} else if any {
+		mode, effectiveMode = "any", "OR"
+	} else if relaxed {
+		effectiveMode = "OR"
+	}
+	formatMillis := func(value *int64) string {
+		if value == nil {
+			return ""
+		}
+		return time.UnixMilli(*value).UTC().Format(time.RFC3339Nano)
+	}
+	ranges := make([]string, 0, len(scope.ExcludedRanges))
+	for _, excluded := range scope.ExcludedRanges {
+		ranges = append(ranges, excluded.StartID+","+excluded.EndID)
+	}
+	return &output.SearchExplanation{
+		Query: query, Mode: mode, Any: any, EffectiveMode: effectiveMode, Relaxed: relaxed,
+		SourceCWD: cwd, SessionID: session, ExcludedSessionID: excludedSession,
+		Since: formatMillis(scope.Since), Until: formatMillis(scope.Until),
+		ExcludedIDs: append([]string(nil), scope.ExcludedIDs...), ExcludedRanges: ranges,
+		WindowHours: windowHours, WindowMessages: windowMessages, PerSession: perSession,
+	}
 }
 
 func parseRetrieval(q url.Values) (retrievalOptions, error) {
