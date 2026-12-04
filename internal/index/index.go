@@ -188,6 +188,8 @@ type SearchOptions struct {
 	PerSession int
 	// ReduceNoise demotes copied skill frontmatter and echoed cc-search response JSON.
 	ReduceNoise bool
+	// MatchOffsets hydrates source-view match spans only for selected full-body hits.
+	MatchOffsets bool
 	// PreviewLength uses cached bodies up to 512 runes; zero or larger values use full bodies.
 	PreviewLength int
 }
@@ -1378,6 +1380,11 @@ func (d *DB) Search(opts SearchOptions) ([]transcript.Message, error) {
 			return nil, fmt.Errorf("%w: %w", ErrBadQuery, err)
 		}
 		return nil, err
+	}
+	if opts.MatchOffsets {
+		if err := d.fillMatchOffsets(match, opts.ProseOnly, msgs); err != nil {
+			return nil, err
+		}
 	}
 	return msgs, nil
 }

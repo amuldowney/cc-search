@@ -263,6 +263,43 @@ bounded message bodies appear once in `results`, not again outside the budget.
 An oversized selected body is still clipped and explicitly reports a shrunk
 budget; clipping is not a claim that the complete message was read.
 
+## Complete, bounded evidence reads
+
+```bash
+# Exact normalized text in Unicode-rune pages; page.complete ends the stream.
+cc-search read FULL_MESSAGE_ID --page-size 4000 --budget 4000
+cc-search read FULL_MESSAGE_ID --cursor CURSOR --page-size 4000
+
+# Explicit IDs, deduplicated in chronological session order (32 maximum).
+cc-search read FIRST_ID --id SECOND_ID --id THIRD_ID --full
+
+# Inclusive chronological range in one source/session, not an active branch.
+cc-search read FIRST_ID --through LAST_ID --limit 100 --full
+cc-search read NEXT_ID --through LAST_ID --source-version VERSION --full
+```
+
+Pages imply full text and have a 1–100,000-rune cap (default 2,000); a smaller
+body budget further reduces a page. Keep the same `--all`/prose view when using
+a cursor. Offsets count Unicode runes, not bytes or grapheme clusters. JSON
+pages reconstruct that normalized view exactly; text mode sanitizes terminal
+controls. `page.complete` means no more forward pages, whereas a result's
+`bodyRange.complete` says that result itself contains the whole message.
+
+A clipped ordinary full read includes `bodyRange` and a forward `cursor`.
+Bounded full `context` also preserves a matching passage late inside a large
+message: its exact `bodyRange.offset` may be nonzero, and `restartCursor` starts
+at zero when a prefix was omitted. These are explicitly partial fragments,
+not fabricated complete bodies. Inspect offsets before joining fragments.
+
+`omittedIds` names messages dropped by the body budget. For range reads, finish
+any per-message cursors, then follow `range.nextId` with the same `--through`
+and returned `--source-version`. Version tokens are opaque; source, normalized
+view or incompatible-schema changes reject continuation rather than mix data.
+A source change requires refreshing and restarting. Multiple-ID, range, page
+and branch modes cannot be combined; bounded modes reject positive neighboring
+context. Range limits are 1–1,000 rows, default 100. Ordinary chronological
+`read --before/--after` remains available.
+
 ## Loopback Agent API
 
 Start the local API in a separate process:

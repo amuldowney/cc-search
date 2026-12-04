@@ -22,9 +22,10 @@ type Message struct {
 	Prose      string // just what was said: text blocks, no tool calls or results
 	// SearchPreview is a transient FTS-derived excerpt for selected search hits.
 	// It is not persisted and is ignored when full content is requested.
-	SearchPreview  string `json:"-"`
-	CharCount      int    // original UTF-8 byte length of Content
-	ProseCharCount int    // original UTF-8 byte length of Prose
+	SearchPreview  string    `json:"-"`
+	MatchSpan      *TextSpan `json:"-"`
+	CharCount      int       // original UTF-8 byte length of Content
+	ProseCharCount int       // original UTF-8 byte length of Prose
 
 	// ToolCalls and ToolResults retain the structured tool records that are
 	// otherwise flattened into Content. They let command history pair an exact

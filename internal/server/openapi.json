@@ -234,11 +234,29 @@
           },
           {
             "$ref": "#/components/parameters/VerifySource"
+          },
+          {
+            "$ref": "#/components/parameters/ReadIDs"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Through"
+          },
+          {
+            "$ref": "#/components/parameters/ReadLimit"
+          },
+          {
+            "$ref": "#/components/parameters/SourceVersion"
           }
         ],
         "responses": {
           "200": {
-            "description": "Message with neighboring context",
+            "description": "Addressed evidence with chronological/ancestry context, exact message page, explicit ID set or bounded source/session range",
             "content": {
               "application/json": {
                 "schema": {
@@ -888,6 +906,75 @@
           "type": "boolean",
           "default": false
         }
+      },
+      "ReadIDs": {
+        "name": "ids",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "maxItems": 31
+        },
+        "description": "Additional explicit IDs, repeated as ids=ID; repeated id parameters after the first are also accepted. At most 32 total; deduplicated chronological session order. Cannot combine with page/range/branch modes.",
+        "style": "form",
+        "explode": true
+      },
+      "PageSize": {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 2000
+        },
+        "description": "Request an exact single-message page in Unicode runes. Pages imply full normalized text; budget can reduce page length. No positive before/after, branch, range or multiple-ID mode."
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 8192
+        },
+        "description": "Opaque versioned single-message continuation. Keep the same id and all/prose view. Source/body changes fail explicitly; malformed cursors are rejected before opening the index."
+      },
+      "Through": {
+        "name": "through",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Inclusive last ID of a forward chronological range within one source/session; this is not active-branch reconstruction."
+      },
+      "ReadLimit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 100
+        },
+        "description": "Maximum selected range rows; requires through. Finish any clipped message cursors before following range.nextId."
+      },
+      "SourceVersion": {
+        "name": "source_version",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "description": "Expected opaque range source/view version returned by a previous range read. Hash verification rejects changed/unavailable sources or a different normalized view; requires through."
       }
     },
     "responses": {
@@ -997,13 +1084,30 @@
             "type": "string"
           },
           "content": {
-            "type": "string"
+            "type": "string",
+            "description": "Exact normalized text or an explicitly addressed bodyRange fragment; not a lossless raw transcript/attachment envelope."
           },
           "charCount": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Original UTF-8 byte count of the selected normalized view; body budget and page offsets use Unicode runes instead."
           },
           "provenance": {
             "$ref": "#/components/schemas/Provenance"
+          },
+          "bodyRange": {
+            "$ref": "#/components/schemas/BodyRange"
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Continue after a clipped full-body fragment."
+          },
+          "restartCursor": {
+            "type": "string",
+            "description": "Restart at rune zero when match-centred context omitted a prefix."
+          },
+          "continuationError": {
+            "type": "string",
+            "description": "Explicit reason a clipped full body has no usable cursor."
           }
         }
       },
@@ -1060,6 +1164,19 @@
           },
           "navigation": {
             "$ref": "#/components/schemas/Navigation"
+          },
+          "page": {
+            "$ref": "#/components/schemas/ReadPage"
+          },
+          "range": {
+            "$ref": "#/components/schemas/ReadRange"
+          },
+          "omittedIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Full IDs of selected messages dropped by the body budget."
           }
         }
       },
@@ -1351,7 +1468,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Message"
-            }
+            },
+            "description": "Metadata-only selected hit handles; bounded evidence bodies appear once in results."
           },
           "results": {
             "type": "array",
@@ -1373,6 +1491,13 @@
           },
           "budget": {
             "$ref": "#/components/schemas/Budget"
+          },
+          "omittedIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Full IDs of selected messages dropped by the body budget."
           }
         }
       },
@@ -1612,6 +1737,105 @@
           },
           "workLimitReached": {
             "type": "boolean"
+          }
+        }
+      },
+      "BodyRange": {
+        "type": "object",
+        "required": [
+          "offset",
+          "nextOffset",
+          "total",
+          "unit",
+          "complete"
+        ],
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "nextOffset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unit": {
+            "type": "string",
+            "const": "runes"
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "True only when this result contains the entire selected normalized message view."
+          }
+        }
+      },
+      "ReadPage": {
+        "type": "object",
+        "required": [
+          "offset",
+          "nextOffset",
+          "total",
+          "unit",
+          "complete",
+          "sourceVersion"
+        ],
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "nextOffset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unit": {
+            "type": "string",
+            "const": "runes"
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "True when there are no more forward pages. A final page at a nonzero offset is not itself the whole body; see result.bodyRange."
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "sourceVersion": {
+            "type": "string"
+          }
+        }
+      },
+      "ReadRange": {
+        "type": "object",
+        "required": [
+          "startId",
+          "endId",
+          "sourceVersion",
+          "mode"
+        ],
+        "properties": {
+          "startId": {
+            "type": "string"
+          },
+          "endId": {
+            "type": "string"
+          },
+          "sourceVersion": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "const": "chronological"
+          },
+          "nextId": {
+            "type": "string",
+            "description": "First omitted/next bounded message. Finish per-message cursors, then resume with through and source_version; no silent skipped rows."
           }
         }
       }

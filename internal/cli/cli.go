@@ -19,6 +19,7 @@ import (
 
 	"github.com/amuldowney/cc-search/internal/index"
 	"github.com/amuldowney/cc-search/internal/output"
+	"github.com/amuldowney/cc-search/internal/reading"
 	"github.com/amuldowney/cc-search/internal/redact"
 	"github.com/amuldowney/cc-search/internal/server"
 	"github.com/amuldowney/cc-search/internal/transcript"
@@ -692,7 +693,7 @@ func runContext(args []string, cfg Config, stdout, stderr io.Writer) (err error)
 	search := index.SearchOptions{Query: pattern, Limit: queryLimit, SessionID: f.session,
 		CWD: q.cwd, WindowHours: q.hours, WindowMessages: q.windowMessages, PerSession: q.perSession, ReduceNoise: q.reduceNoise,
 		ExcludeSessionFamilyID: excludeSessionFamily, Type: *msgType,
-		ProseOnly: !f.all, Any: *any, Raw: *raw, PreviewLength: f.indexPreviewLength()}
+		ProseOnly: !f.all, Any: *any, Raw: *raw, PreviewLength: f.indexPreviewLength(), MatchOffsets: f.full}
 	selected, err := db.Search(search)
 	if err != nil {
 		if errors.Is(err, index.ErrBadQuery) {
@@ -724,25 +725,28 @@ func runContext(args []string, cfg Config, stdout, stderr io.Writer) (err error)
 	contextMessages := make([]transcript.Message, 0, len(expanded))
 	links := make(map[string][]string, len(expanded))
 	previews := make(map[string]string, len(selected))
+	spans := make(map[string]*transcript.TextSpan, len(selected))
 	focus := make([]string, 0, len(selected))
 	for _, hit := range selected {
 		focus = append(focus, hit.ID)
 		previews[hit.ID] = hit.SearchPreview
+		spans[hit.ID] = hit.MatchSpan
 	}
 	for _, item := range expanded {
 		item.Message.SearchPreview = previews[item.Message.ID]
+		item.Message.MatchSpan = spans[item.Message.ID]
 		contextMessages = append(contextMessages, item.Message)
 		links[item.Message.ID] = item.HitIDs
 	}
 	if err := provenance.annotate(db, selected); err != nil {
 		return err
 	}
-	if err := provenance.annotate(db, contextMessages); err != nil {
-		return err
-	}
 	contextOptions := f.outputOptions(truncated)
 	contextOptions.Relaxed = relaxed
-	contextResponse := output.FormatFocused(contextMessages, contextOptions, focus)
+	contextResponse, err := reading.Format(db, contextMessages, contextOptions, focus, flagBool(f, "provenance"), flagBool(f, "verify-source"))
+	if err != nil {
+		return err
+	}
 	hitResponse := output.HitReferences(selected)
 	results := make([]output.ContextResult, 0, len(contextResponse.Results))
 	for _, result := range contextResponse.Results {
@@ -750,7 +754,7 @@ func runContext(args []string, cfg Config, stdout, stderr io.Writer) (err error)
 	}
 	response := output.ContextResponse{Query: pattern, Hits: hitResponse.Results, Results: results,
 		TotalHits: len(selected), Total: len(results), Truncated: contextResponse.Truncated,
-		Relaxed: relaxed, Budget: contextResponse.Budget}
+		Relaxed: relaxed, Budget: contextResponse.Budget, OmittedIDs: contextResponse.OmittedIDs}
 	if response.Budget.Dropped > 0 {
 		fmt.Fprintf(stderr, "cc-search: warning: the %d character budget dropped %d context messages (%d spent); raise or disable it with --budget\n", response.Budget.Limit, response.Budget.Dropped, response.Budget.Spent)
 	} else if response.Budget.Shrunk {
@@ -1270,17 +1274,16 @@ func (f *commonFlags) emitResponse(stdout, stderr io.Writer, resp output.Respons
 
 func runRead(args []string, cfg Config, stdout, stderr io.Writer) (err error) {
 	f := newFlagSet("read", stderr)
+	mode := newReadModes(f)
 	before := f.set.Int("before", defaultReadContext, "messages of context before")
 	after := f.set.Int("after", defaultReadContext, "messages of context after")
 	branch := f.set.Bool("branch", false, "follow recorded parents instead of chronological neighbors")
-	provenance := newProvenanceFlags(f)
-
+	newProvenanceFlags(f)
 	if len(args) == 0 {
 		return fmt.Errorf("%w: read needs a message id", errUsage)
 	}
 	if strings.HasPrefix(args[0], "-") {
-		return fmt.Errorf("%w: the message id must come before the flags, got %q",
-			errUsage, args[0])
+		return fmt.Errorf("%w: the message id must come before the flags, got %q", errUsage, args[0])
 	}
 	id, args := args[0], args[1:]
 	if err := f.parse(args); err != nil {
@@ -1289,41 +1292,43 @@ func runRead(args []string, cfg Config, stdout, stderr io.Writer) (err error) {
 	if f.set.NArg() > 0 {
 		return fmt.Errorf("%w: unexpected argument %q", errUsage, f.set.Arg(0))
 	}
+	if err := mode.validate(f); err != nil {
+		return err
+	}
 	if *branch && f.visited("after") && *after > 0 {
 		return fmt.Errorf("%w: --after must be 0 in branch mode; no active descendant branch is recorded", errUsage)
 	}
 	if *branch {
 		*after = 0
 	}
-
 	cfg = f.resolve(cfg)
 	db, err := openReadIndex(cfg, stderr)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, closeIndex(db)) }()
-
+	if handled, response, modeErr := mode.execute(db, id, f); handled {
+		if modeErr != nil {
+			return modeErr
+		}
+		return f.emitResponse(stdout, stderr, response, response.Total+response.Budget.Dropped)
+	}
 	var msgs []transcript.Message
 	var navigation *output.Navigation
 	if *branch {
-		var branchNavigation index.BranchNavigation
-		msgs, branchNavigation, err = db.ReadBranch(id, *before, !f.all)
-		if err != nil {
-			return err
-		}
-		navigation = &output.Navigation{Mode: branchNavigation.Mode, Status: branchNavigation.Status,
-			Work: branchNavigation.Work, WorkBound: branchNavigation.WorkBound,
-			WorkLimitReached: branchNavigation.WorkLimitReached}
+		var nav index.BranchNavigation
+		msgs, nav, err = db.ReadBranch(id, *before, !f.all)
+		navigation = &output.Navigation{Mode: nav.Mode, Status: nav.Status, Work: nav.Work, WorkBound: nav.WorkBound, WorkLimitReached: nav.WorkLimitReached}
 	} else {
 		msgs, err = db.Around(id, *before, *after, !f.all)
-		if err != nil {
-			return err
-		}
 	}
-	if err := provenance.annotate(db, msgs); err != nil {
+	if err != nil {
 		return err
 	}
-	response := output.FormatFocused(msgs, f.outputOptions(false), []string{id})
+	response, err := reading.Format(db, msgs, f.outputOptions(false), []string{id}, flagBool(f, "provenance"), flagBool(f, "verify-source"))
+	if err != nil {
+		return err
+	}
 	response.Navigation = navigation
 	return f.emitResponse(stdout, stderr, response, len(msgs))
 }

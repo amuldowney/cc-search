@@ -80,6 +80,43 @@ func TestOpenAPIProvenanceAndBranchContract(t *testing.T) {
 	}
 }
 
+func TestOpenAPIBoundedReadContract(t *testing.T) {
+	var d struct {
+		Paths map[string]map[string]struct {
+			Parameters []struct {
+				Ref string `json:"$ref"`
+			}
+		}
+		Components struct {
+			Schemas map[string]struct{ Properties map[string]json.RawMessage }
+		}
+	}
+	if err := json.Unmarshal(openAPIDocument, &d); err != nil {
+		t.Fatal(err)
+	}
+	refs := map[string]bool{}
+	for _, p := range d.Paths["/v1/read"]["get"].Parameters {
+		refs[p.Ref] = true
+	}
+	for _, name := range []string{"ReadIDs", "PageSize", "Cursor", "Through", "ReadLimit", "SourceVersion"} {
+		if !refs["#/components/parameters/"+name] {
+			t.Errorf("read is missing parameter %s", name)
+		}
+	}
+	for schema, props := range map[string][]string{"Message": {"bodyRange", "cursor", "restartCursor"}, "MessageResponse": {"page", "range", "omittedIds"}, "ContextResponse": {"omittedIds"}} {
+		for _, p := range props {
+			if d.Components.Schemas[schema].Properties[p] == nil {
+				t.Errorf("%s missing %s", schema, p)
+			}
+		}
+	}
+	for _, name := range []string{"BodyRange", "ReadPage", "ReadRange"} {
+		if _, ok := d.Components.Schemas[name]; !ok {
+			t.Errorf("missing %s schema", name)
+		}
+	}
+}
+
 func TestOpenAPIRetrievalControls(t *testing.T) {
 	var d struct {
 		Paths map[string]map[string]struct {

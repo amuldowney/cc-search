@@ -79,6 +79,21 @@ func renderResponse(out *bytes.Buffer, response Response) error {
 		}
 		out.WriteByte('\n')
 	}
+	writeOmittedIDs(out, response.OmittedIDs)
+	if response.Page != nil {
+		p := response.Page
+		fmt.Fprintf(out, "Page runes: [%d,%d) of %d; complete=%t\n", p.Offset, p.NextOffset, p.Total, p.Complete)
+		writeLine(out, "Source version", p.SourceVersion)
+		writeOptionalLine(out, "Next cursor", p.Cursor)
+	}
+	if response.Range != nil {
+		r := response.Range
+		writeLine(out, "Range mode", r.Mode)
+		writeLine(out, "Range start ID", r.StartID)
+		writeLine(out, "Range end ID", r.EndID)
+		writeLine(out, "Source/view version", r.SourceVersion)
+		writeOptionalLine(out, "Next range ID", r.NextID)
+	}
 	fmt.Fprintf(out, "Results (%d):\n", len(response.Results))
 	if len(response.Results) == 0 {
 		out.WriteString("  None\n")
@@ -99,6 +114,7 @@ func renderContext(out *bytes.Buffer, response ContextResponse) error {
 		writeLine(out, "Query", response.Query)
 	}
 	writeSearchNotices(out, response.Relaxed, response.Truncated, response.Budget)
+	writeOmittedIDs(out, response.OmittedIDs)
 	fmt.Fprintf(out, "Hits (%d):\n", len(response.Hits))
 	if len(response.Hits) == 0 {
 		out.WriteString("  None\n")
@@ -144,6 +160,12 @@ func renderContext(out *bytes.Buffer, response ContextResponse) error {
 	return nil
 }
 
+func writeOmittedIDs(out *bytes.Buffer, ids []string) {
+	for _, id := range ids {
+		writeLine(out, "Omitted message ID", id)
+	}
+}
+
 func renderResult(out *bytes.Buffer, result Result) {
 	writeLine(out, "Message ID", result.ID)
 	writeLine(out, "Session ID", result.SessionID)
@@ -170,6 +192,13 @@ func renderResult(out *bytes.Buffer, result Result) {
 	if result.CharCount > 0 {
 		fmt.Fprintf(out, "Character count: %d\n", result.CharCount)
 	}
+	if result.BodyRange != nil {
+		r := result.BodyRange
+		fmt.Fprintf(out, "Body runes: [%d,%d) of %d; complete=%t\n", r.Offset, r.NextOffset, r.Total, r.Complete)
+	}
+	writeOptionalLine(out, "Continue cursor", result.Cursor)
+	writeOptionalLine(out, "Restart cursor (prefix omitted)", result.RestartCursor)
+	writeOptionalLine(out, "Continuation unavailable", result.ContinuationError)
 	if result.Content != "" {
 		writeBody(out, "Body", result.Content)
 	} else if result.Preview != "" {

@@ -19,6 +19,7 @@ import (
 
 	"github.com/amuldowney/cc-search/internal/index"
 	"github.com/amuldowney/cc-search/internal/output"
+	"github.com/amuldowney/cc-search/internal/reading"
 	"github.com/amuldowney/cc-search/internal/transcript"
 )
 
@@ -281,12 +282,12 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 	}
 	branch, err := boolParam(q, "branch")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+		writeError(w, 400, "invalid_input", err.Error())
 		return
 	}
 	before, err := nonNegativeInt(q, "before", 5)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+		writeError(w, 400, "invalid_input", err.Error())
 		return
 	}
 	afterDefault := 5
@@ -295,62 +296,59 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 	}
 	after, err := nonNegativeInt(q, "after", afterDefault)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+		writeError(w, 400, "invalid_input", err.Error())
 		return
 	}
 	if branch && q.Has("after") && after > 0 {
-		writeError(w, http.StatusBadRequest, "invalid_input", "after must be 0 in branch mode; no active descendant branch is recorded")
+		writeError(w, 400, "invalid_input", "after must be 0 in branch mode; no active descendant branch is recorded")
 		return
 	}
 	provenance, err := parseProvenance(q)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+		writeError(w, 400, "invalid_input", err.Error())
 		return
 	}
 	options, err := renderOptions(q)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
+		writeError(w, 400, "invalid_input", err.Error())
+		return
+	}
+	mode, err := parseReadMode(q)
+	if err != nil {
+		writeError(w, 400, "invalid_input", err.Error())
 		return
 	}
 	if err := s.withDB(r, func(db *index.DB) error {
+		if handled, response, modeErr := mode.execute(db, id, options.Options); handled {
+			if modeErr != nil {
+				return modeErr
+			}
+			writeJSON(w, http.StatusOK, response)
+			return nil
+		}
 		var msgs []transcript.Message
 		var navigation *output.Navigation
+		var readErr error
 		if branch {
-			branchMessages, branchNavigation, err := db.ReadBranch(id, before, !options.All)
-			msgs = branchMessages
-			if err == nil {
-				navigation = &output.Navigation{Mode: branchNavigation.Mode, Status: branchNavigation.Status,
-					Work: branchNavigation.Work, WorkBound: branchNavigation.WorkBound,
-					WorkLimitReached: branchNavigation.WorkLimitReached}
-			}
-			if err != nil {
-				status := http.StatusInternalServerError
-				code := "internal_error"
-				if errors.Is(err, index.ErrNoSuchID) {
-					status, code = http.StatusNotFound, "not_found"
-				} else if errors.Is(err, index.ErrAmbiguousID) {
-					status, code = http.StatusConflict, "ambiguous_id"
-				}
-				return apiError{status: status, code: code, message: err.Error()}
-			}
+			var nav index.BranchNavigation
+			msgs, nav, readErr = db.ReadBranch(id, before, !options.All)
+			navigation = &output.Navigation{Mode: nav.Mode, Status: nav.Status, Work: nav.Work, WorkBound: nav.WorkBound, WorkLimitReached: nav.WorkLimitReached}
 		} else {
-			var err error
-			msgs, err = db.Around(id, before, after, !options.All)
-			if err != nil {
-				status := http.StatusInternalServerError
-				code := "internal_error"
-				if errors.Is(err, index.ErrNoSuchID) {
-					status, code = http.StatusNotFound, "not_found"
-				} else if errors.Is(err, index.ErrAmbiguousID) {
-					status, code = http.StatusConflict, "ambiguous_id"
-				}
-				return apiError{status: status, code: code, message: err.Error()}
-			}
+			msgs, readErr = db.Around(id, before, after, !options.All)
 		}
-		if err := provenance.annotate(db, msgs); err != nil {
+		if readErr != nil {
+			status, code := http.StatusInternalServerError, "internal_error"
+			if errors.Is(readErr, index.ErrNoSuchID) {
+				status, code = http.StatusNotFound, "not_found"
+			} else if errors.Is(readErr, index.ErrAmbiguousID) {
+				status, code = http.StatusConflict, "ambiguous_id"
+			}
+			return apiError{status: status, code: code, message: readErr.Error()}
+		}
+		response, err := reading.Format(db, msgs, options.Options, []string{id}, provenance.provenance, provenance.verifySource)
+		if err != nil {
 			return err
 		}
-		response := output.FormatFocused(msgs, options.Options, []string{id})
 		response.Navigation = navigation
 		writeJSON(w, http.StatusOK, response)
 		return nil
@@ -541,7 +539,7 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 		}
 		search := index.SearchOptions{Query: pattern, Limit: limit, SessionID: q.Get("session"), ExcludeSessionFamilyID: excludeSessionFamily,
 			CWD: q.Get("cwd"), WindowHours: retrieval.hours, WindowMessages: retrieval.windowMessages, PerSession: retrieval.perSession, ReduceNoise: retrieval.reduceNoise,
-			Type: q.Get("type"), ProseOnly: !options.All, Any: any, Raw: raw, PreviewLength: options.indexPreviewLength()}
+			Type: q.Get("type"), ProseOnly: !options.All, Any: any, Raw: raw, PreviewLength: options.indexPreviewLength(), MatchOffsets: options.Options.Full}
 		var e error
 		selected, e = db.Search(search)
 		if e != nil {
@@ -569,15 +567,17 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 		if e = provenance.annotate(db, selected); e != nil {
 			return e
 		}
-		contextMessages := make([]transcript.Message, len(expanded))
-		for i := range expanded {
-			contextMessages[i] = expanded[i].Message
-		}
-		if e = provenance.annotate(db, contextMessages); e != nil {
-			return e
-		}
-		for i := range expanded {
-			expanded[i].Message = contextMessages[i]
+		if provenance.provenance || (options.Options.Full && options.Options.Budget > 0) {
+			messages := make([]transcript.Message, len(expanded))
+			for i := range expanded {
+				messages[i] = expanded[i].Message
+			}
+			if e = db.AnnotateProvenance(messages, provenance.verifySource); e != nil {
+				return e
+			}
+			for i := range expanded {
+				expanded[i].Message = messages[i]
+			}
 		}
 		return nil
 	})
@@ -592,25 +592,30 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 	contextMessages := make([]transcript.Message, 0, len(expanded))
 	links := make(map[string][]string, len(expanded))
 	previews := make(map[string]string, len(selected))
+	spans := make(map[string]*transcript.TextSpan, len(selected))
 	focus := make([]string, 0, len(selected))
 	for _, hit := range selected {
 		focus = append(focus, hit.ID)
 		previews[hit.ID] = hit.SearchPreview
+		spans[hit.ID] = hit.MatchSpan
 	}
 	for _, item := range expanded {
 		item.Message.SearchPreview = previews[item.Message.ID]
+		item.Message.MatchSpan = spans[item.Message.ID]
 		contextMessages = append(contextMessages, item.Message)
 		links[item.Message.ID] = item.HitIDs
 	}
 	options.Options.Truncated, options.Options.Relaxed = truncated, relaxed
-	contextResponse := output.FormatFocused(contextMessages, options.Options, focus)
+	wantProvenance, _ := boolParam(q, "provenance")
+	wantVerification, _ := boolParam(q, "verify_source")
+	contextResponse := reading.FromAnnotated(contextMessages, options.Options, focus, wantProvenance || wantVerification)
 	hitResponse := output.HitReferences(selected)
 	results := make([]output.ContextResult, 0, len(contextResponse.Results))
 	for _, result := range contextResponse.Results {
 		results = append(results, output.ContextResult{Result: result, HitIDs: links[result.ID]})
 	}
 	writeJSON(w, http.StatusOK, output.ContextResponse{Query: pattern, Hits: hitResponse.Results, Results: results,
-		TotalHits: len(selected), Total: len(results), Truncated: contextResponse.Truncated, Relaxed: relaxed, Budget: contextResponse.Budget})
+		TotalHits: len(selected), Total: len(results), Truncated: contextResponse.Truncated, Relaxed: relaxed, Budget: contextResponse.Budget, OmittedIDs: contextResponse.OmittedIDs})
 }
 
 func (s *Server) handleCommands(w http.ResponseWriter, r *http.Request) {

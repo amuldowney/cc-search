@@ -12,19 +12,46 @@ import (
 
 // Result is one message as it appears in CLI output.
 type Result struct {
-	ID               string                 `json:"id"`
-	SessionID        string                 `json:"sessionId"`
-	Timestamp        string                 `json:"timestamp"`
-	Type             string                 `json:"type"`
-	ActivityID       string                 `json:"activityId,omitempty"`
-	ActivityRole     string                 `json:"activityRole,omitempty"`
-	ParentActivityID string                 `json:"parentActivityId,omitempty"`
-	ParentSessionID  string                 `json:"parentSessionId,omitempty"`
-	ChildSessionID   string                 `json:"childSessionId,omitempty"`
-	Provenance       *transcript.Provenance `json:"provenance,omitempty"`
-	Preview          string                 `json:"preview,omitempty"`
-	Content          string                 `json:"content,omitempty"`
-	CharCount        int                    `json:"charCount"`
+	ID                string                 `json:"id"`
+	SessionID         string                 `json:"sessionId"`
+	Timestamp         string                 `json:"timestamp"`
+	Type              string                 `json:"type"`
+	ActivityID        string                 `json:"activityId,omitempty"`
+	ActivityRole      string                 `json:"activityRole,omitempty"`
+	ParentActivityID  string                 `json:"parentActivityId,omitempty"`
+	ParentSessionID   string                 `json:"parentSessionId,omitempty"`
+	ChildSessionID    string                 `json:"childSessionId,omitempty"`
+	Provenance        *transcript.Provenance `json:"provenance,omitempty"`
+	Preview           string                 `json:"preview,omitempty"`
+	Content           string                 `json:"content,omitempty"`
+	CharCount         int                    `json:"charCount"`
+	BodyRange         *BodyRange             `json:"bodyRange,omitempty"`
+	Cursor            string                 `json:"cursor,omitempty"`
+	RestartCursor     string                 `json:"restartCursor,omitempty"`
+	ContinuationError string                 `json:"continuationError,omitempty"`
+}
+
+// BodyRange describes an exact full-body slice; compact previews are not slices.
+type BodyRange struct {
+	Offset     int    `json:"offset"`
+	NextOffset int    `json:"nextOffset"`
+	Total      int    `json:"total"`
+	Unit       string `json:"unit"`
+	Complete   bool   `json:"complete"`
+}
+
+type ReadPage struct {
+	BodyRange
+	Cursor        string `json:"cursor,omitempty"`
+	SourceVersion string `json:"sourceVersion"`
+}
+
+type ReadRange struct {
+	StartID       string `json:"startId"`
+	EndID         string `json:"endId"`
+	NextID        string `json:"nextId,omitempty"`
+	SourceVersion string `json:"sourceVersion"`
+	Mode          string `json:"mode"`
 }
 
 // Response is the top-level JSON document.
@@ -35,8 +62,11 @@ type Response struct {
 	Navigation *Navigation `json:"navigation,omitempty"`
 	// Relaxed reports that no message contained every term, so the search fell
 	// back to matching any of them. These are related hits, not exact ones.
-	Relaxed bool   `json:"relaxed"`
-	Budget  Budget `json:"budget"`
+	Relaxed    bool       `json:"relaxed"`
+	Budget     Budget     `json:"budget"`
+	OmittedIDs []string   `json:"omittedIds,omitempty"`
+	Page       *ReadPage  `json:"page,omitempty"`
+	Range      *ReadRange `json:"range,omitempty"`
 }
 
 // Navigation is included only for explicit branch reads.
@@ -112,14 +142,15 @@ type Command struct {
 // ContextResponse contains the selected search hits and one deduplicated
 // expansion of all of their surrounding windows.
 type ContextResponse struct {
-	Query     string          `json:"query"`
-	Hits      []Result        `json:"hits"`
-	Results   []ContextResult `json:"results"`
-	TotalHits int             `json:"totalHits"`
-	Total     int             `json:"total"`
-	Truncated bool            `json:"truncated"`
-	Relaxed   bool            `json:"relaxed"`
-	Budget    Budget          `json:"budget"`
+	Query      string          `json:"query"`
+	Hits       []Result        `json:"hits"`
+	Results    []ContextResult `json:"results"`
+	TotalHits  int             `json:"totalHits"`
+	Total      int             `json:"total"`
+	Truncated  bool            `json:"truncated"`
+	Relaxed    bool            `json:"relaxed"`
+	Budget     Budget          `json:"budget"`
+	OmittedIDs []string        `json:"omittedIds,omitempty"`
 }
 
 type ContextResult struct {
