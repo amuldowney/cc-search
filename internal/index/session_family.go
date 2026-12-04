@@ -36,7 +36,13 @@ func (d *DB) sessionFamilyIDs(sessionID string) ([]string, error) {
 			idNodes[row.id] = sessionNode(row.id)
 		}
 		if row.path != "" {
-			pathNodes[row.path] = sessionNode(row.id)
+			node := sessionNode(row.id)
+			if node == "" {
+				node = pathNode(row.path)
+			}
+			for _, representation := range transcriptSiblings(row.path) {
+				pathNodes[representation] = node
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -100,7 +106,11 @@ func (d *DB) sessionFamilyIDs(sessionID string) ([]string, error) {
 		return pathNode(value)
 	}
 	for _, row := range sessions {
-		addEdge(sessionNode(row.id), resolveSessionReference(row.parent))
+		node := sessionNode(row.id)
+		if node == "" {
+			node = pathNode(row.path)
+		}
+		addEdge(node, resolveSessionReference(row.parent))
 	}
 
 	activityRows, err := d.sql.Query(`SELECT COALESCE(parentSessionId, ''), COALESCE(parentSourcePath, ''), COALESCE(childSessionPath, '') FROM activities`)
@@ -159,8 +169,13 @@ func (d *DB) sessionFamilyIDs(sessionID string) ([]string, error) {
 	return ids, nil
 }
 
-func sessionNode(id string) string { return "session:" + id }
-func pathNode(path string) string  { return "path:" + path }
+func sessionNode(id string) string {
+	if id == "" {
+		return ""
+	}
+	return "session:" + id
+}
+func pathNode(path string) string { return "path:" + path }
 
 func sessionExclusions(d *DB, selectedSession, familySession, directSession string) ([]string, error) {
 	if selectedSession != "" {
