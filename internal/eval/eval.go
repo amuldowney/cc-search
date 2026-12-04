@@ -353,6 +353,8 @@ type Metrics struct {
 	ReadCharacters                    int64    `json:"read_characters"`
 	ObservedTotalNS                   int64    `json:"observed_total_ns"`
 	MeanObservedCallNS                int64    `json:"mean_observed_call_ns"`
+	P50ObservedCallNS                 int64    `json:"p50_observed_call_ns"`
+	P95ObservedCallNS                 int64    `json:"p95_observed_call_ns"`
 	ModelTokens                       *int64   `json:"model_tokens"`
 	ModelCostUSD                      *float64 `json:"model_cost_usd"`
 	EndToEndAnswerAccuracy            *float64 `json:"end_to_end_answer_accuracy"`
@@ -572,7 +574,11 @@ func summarize(results []CaseResult) Metrics {
 	m := Metrics{CaseCount: len(results)}
 	var reciprocal float64
 	var reciprocalCases int
+	var durations []int64
 	for _, result := range results {
+		if result.CallCount > 0 {
+			durations = append(durations, result.DurationNS)
+		}
 		m.Calls += result.CallCount
 		m.Results += result.ResultCount
 		m.ReadBytes += result.ReadBytes
@@ -606,6 +612,11 @@ func summarize(results []CaseResult) Metrics {
 		mrr := reciprocal / float64(reciprocalCases)
 		m.AnswerableFirstRelevantMRR = &mrr
 	}
+	if len(durations) > 0 {
+		slices.Sort(durations)
+		m.P50ObservedCallNS = durations[(len(durations)*50+99)/100-1]
+		m.P95ObservedCallNS = durations[(len(durations)*95+99)/100-1]
+	}
 	if m.Calls > 0 {
 		m.MeanObservedCallNS = m.ObservedTotalNS / int64(m.Calls)
 	}
@@ -630,7 +641,10 @@ func ValidateMetrics(m Metrics) error {
 	if m.AnswerableCaseCount == 0 && m.AnswerableFirstRelevantMRR != nil {
 		return errors.New("MRR must be unavailable when there are no answerable cases")
 	}
-	if m.Calls == 0 && (m.MeanObservedCallNS != 0 || m.ObservedTotalNS != 0) {
+	if m.P50ObservedCallNS < 0 || m.P95ObservedCallNS < m.P50ObservedCallNS || m.P95ObservedCallNS > m.ObservedTotalNS {
+		return errors.New("invalid observed latency quantiles")
+	}
+	if m.Calls == 0 && (m.MeanObservedCallNS != 0 || m.ObservedTotalNS != 0 || m.P50ObservedCallNS != 0 || m.P95ObservedCallNS != 0) {
 		return errors.New("observed call timings require a nonzero call count")
 	}
 	if m.Calls > 0 && m.MeanObservedCallNS != m.ObservedTotalNS/int64(m.Calls) {

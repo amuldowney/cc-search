@@ -1,6 +1,9 @@
 package eval
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestSeedHasMinimumNamedCasesAndBothSplits(t *testing.T) {
 	dataset, err := LoadDataset("fixtures")
@@ -84,6 +87,24 @@ func TestMetricsRejectImpossibleCountsAndUndefinedDenominators(t *testing.T) {
 	bad = Metrics{Calls: 2, ObservedTotalNS: 10, MeanObservedCallNS: 4}
 	if err := ValidateMetrics(bad); err == nil {
 		t.Fatal("accepted mean timing inconsistent with the call count")
+	}
+}
+
+func TestLatencyQuantilesUseObservedNearestRanks(t *testing.T) {
+	m := summarize([]CaseResult{{CallCount: 1, DurationNS: 40}, {CallCount: 1, DurationNS: 10}, {CallCount: 1, DurationNS: 30}, {CallCount: 1, DurationNS: 20}})
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		P50 *int64 `json:"p50_observed_call_ns"`
+		P95 *int64 `json:"p95_observed_call_ns"`
+	}
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.P50 == nil || got.P95 == nil || *got.P50 != 20 || *got.P95 != 40 {
+		t.Fatalf("missing/incorrect nearest-rank latency quantiles: %s", b)
 	}
 }
 

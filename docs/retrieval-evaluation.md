@@ -59,7 +59,9 @@ are fatal integrity errors.
   Unjudged candidates are not assumed irrelevant.
 - **Read bytes/characters** count returned full message content or command
   arguments plus paired output; they are not prompt-token estimates. Calls,
-  result counts, and observed per-call/total timings are also recorded.
+  result counts, and observed per-call/total timings are also recorded, including
+  nearest-rank p50/p95 across the one-call-per-case API measurements. These tiny
+  synthetic index-call timings are not production CLI or agent-workflow latency.
 - Unanswerable/ambiguous controls have no answering agent. Candidate retrieval
   is only a retrieval observation, **not** an abstention, hallucination, or
   answer-accuracy score. Model tokens, cost, and end-to-end answer accuracy are
