@@ -411,9 +411,24 @@ func (d *DB) CountContentMatches(since time.Time, secretValues []string) (int, e
 func (d *DB) sync(dir, sessionID string, force bool) (SyncStats, error) {
 	var stats SyncStats
 
+	rootInfo, err := os.Lstat(dir)
+	if err != nil {
+		return stats, fmt.Errorf("read transcript dir: %w", err)
+	}
+	if !rootInfo.IsDir() {
+		return stats, fmt.Errorf("read transcript dir: %q is not a directory", dir)
+	}
+	rootPath, err := filepath.Abs(dir)
+	if err != nil {
+		return stats, fmt.Errorf("resolve transcript dir: %w", err)
+	}
+	rootPath = filepath.Clean(rootPath)
+	seenPaths := make(map[string]struct{})
+
 	// Walk recursively: pi and Codex both keep transcripts below nested
-	// session roots.
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	// session roots. Missing-source reconciliation is only safe after this
+	// complete walk succeeds.
+	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -426,6 +441,8 @@ func (d *DB) sync(dir, sessionID string, force bool) (SyncStats, error) {
 			plain := strings.TrimSuffix(path, ".zst")
 			if _, statErr := os.Stat(plain); statErr == nil {
 				return nil
+			} else if !errors.Is(statErr, fs.ErrNotExist) {
+				return statErr
 			}
 		}
 		session := transcriptSessionName(entry.Name())
@@ -434,13 +451,15 @@ func (d *DB) sync(dir, sessionID string, force bool) (SyncStats, error) {
 		}
 		info, err := entry.Info()
 		if err != nil {
-			// The file vanished between listing and stat; nothing to index.
-			return nil
+			// A file that vanishes or becomes inaccessible during enumeration
+			// makes this scan incomplete; preserve the previous snapshot.
+			return err
 		}
 		canonicalPath, err := filepath.Abs(path)
 		if err != nil {
 			return err
 		}
+		seenPaths[canonicalPath] = struct{}{}
 		if !force && !d.changed(canonicalPath, info) {
 			stats.FilesSkipped++
 			return nil
@@ -456,10 +475,117 @@ func (d *DB) sync(dir, sessionID string, force bool) (SyncStats, error) {
 	if err != nil {
 		return stats, fmt.Errorf("read transcript dir: %w", err)
 	}
+	if sessionID == "" {
+		if err := d.reconcileMissingFiles(rootPath, seenPaths); err != nil {
+			return stats, err
+		}
+	}
 	if err := d.reconcileAttachedActivities(); err != nil {
 		return stats, err
 	}
 	return stats, nil
+}
+
+// reconcileMissingFiles removes rows only for previously indexed sources that
+// are absent beneath rootPath after a complete full-root scan. It intentionally
+// leaves present-but-unrecognized files and sources owned by other roots alone.
+func (d *DB) reconcileMissingFiles(rootPath string, seenPaths map[string]struct{}) error {
+	tx, err := d.sql.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.Query(`SELECT path FROM files`)
+	if err != nil {
+		return fmt.Errorf("read indexed sources for reconciliation: %w", err)
+	}
+	var candidates []string
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			rows.Close()
+			return fmt.Errorf("read indexed source path: %w", err)
+		}
+		inside, err := pathWithinRoot(path, rootPath)
+		if err != nil {
+			rows.Close()
+			return fmt.Errorf("check indexed source ownership: %w", err)
+		}
+		if !inside {
+			continue
+		}
+		if _, seen := seenPaths[path]; seen {
+			continue
+		}
+		candidates = append(candidates, path)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("read indexed source paths: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("close indexed source paths: %w", err)
+	}
+
+	affectedSessions := make(map[string]struct{})
+	for _, path := range candidates {
+		_, err := os.Lstat(path)
+		if err == nil {
+			// A complete walk may legitimately omit an extant non-transcript
+			// path (for example, after a filename extension change).
+			continue
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("check indexed source %q: %w", path, err)
+		}
+
+		messages, err := tx.Query(`SELECT DISTINCT COALESCE(sessionId, '') FROM messages WHERE sourcePath = ?`, path)
+		if err != nil {
+			return fmt.Errorf("read sessions for missing source: %w", err)
+		}
+		for messages.Next() {
+			var session string
+			if err := messages.Scan(&session); err != nil {
+				messages.Close()
+				return fmt.Errorf("read session for missing source: %w", err)
+			}
+			if session != "" {
+				affectedSessions[session] = struct{}{}
+			}
+		}
+		if err := messages.Err(); err != nil {
+			messages.Close()
+			return fmt.Errorf("read sessions for missing source: %w", err)
+		}
+		if err := messages.Close(); err != nil {
+			return fmt.Errorf("close sessions for missing source: %w", err)
+		}
+		if err := deleteTranscriptRows(tx, path); err != nil {
+			return fmt.Errorf("delete missing transcript %q: %w", path, err)
+		}
+	}
+	for _, session := range readDistinct(affectedSessions) {
+		if err := rebuildToolLinks(tx, session); err != nil {
+			return fmt.Errorf("rebuild tool links after source reconciliation: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit missing-source reconciliation: %w", err)
+	}
+	return nil
+}
+
+func pathWithinRoot(path, root string) (bool, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return false, err
+	}
+	relative, err := filepath.Rel(root, absolute)
+	if err != nil {
+		return false, err
+	}
+	return relative != "." && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)), nil
 }
 
 // reconcileAttachedActivities preserves the relationship even when a child
