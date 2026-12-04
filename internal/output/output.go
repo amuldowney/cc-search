@@ -357,7 +357,7 @@ func render(body string, alloc, natural, length int, full bool) string {
 		return clip(body, alloc)
 	}
 	if alloc < 2 {
-		alloc = 2
+		return clip(strings.Join(strings.Fields(body), " "), alloc)
 	}
 	return preview(body, alloc-1)
 }

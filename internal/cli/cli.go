@@ -708,18 +708,25 @@ func runContext(args []string, cfg Config, stdout, stderr io.Writer) (err error)
 		return err
 	}
 	contextMessages := make([]transcript.Message, 0, len(expanded))
+	links := make(map[string][]string, len(expanded))
+	previews := make(map[string]string, len(selected))
+	focus := make([]string, 0, len(selected))
+	for _, hit := range selected {
+		focus = append(focus, hit.ID)
+		previews[hit.ID] = hit.SearchPreview
+	}
 	for _, item := range expanded {
+		item.Message.SearchPreview = previews[item.Message.ID]
 		contextMessages = append(contextMessages, item.Message)
+		links[item.Message.ID] = item.HitIDs
 	}
 	contextOptions := f.outputOptions(truncated)
 	contextOptions.Relaxed = relaxed
-	contextResponse := output.Format(contextMessages, contextOptions)
-	hitOptions := f.outputOptions(truncated)
-	hitOptions.Budget = 0
-	hitResponse := output.Format(selected, hitOptions)
+	contextResponse := output.FormatFocused(contextMessages, contextOptions, focus)
+	hitResponse := output.HitReferences(selected)
 	results := make([]output.ContextResult, 0, len(contextResponse.Results))
-	for i, result := range contextResponse.Results {
-		results = append(results, output.ContextResult{Result: result, HitIDs: expanded[i].HitIDs})
+	for _, result := range contextResponse.Results {
+		results = append(results, output.ContextResult{Result: result, HitIDs: links[result.ID]})
 	}
 	response := output.ContextResponse{Query: pattern, Hits: hitResponse.Results, Results: results,
 		TotalHits: len(selected), Total: len(results), Truncated: contextResponse.Truncated,
@@ -1220,12 +1227,15 @@ func currentSessionID() string {
 }
 
 func (f *commonFlags) emit(stdout, stderr io.Writer, msgs []transcript.Message, opts output.Options) error {
-	resp := output.Format(msgs, opts)
+	return f.emitResponse(stdout, stderr, output.Format(msgs, opts), len(msgs))
+}
+
+func (f *commonFlags) emitResponse(stdout, stderr io.Writer, resp output.Response, count int) error {
 	switch b := resp.Budget; {
 	case b.Dropped > 0:
 		fmt.Fprintf(stderr, "cc-search: warning: the %d character budget dropped %d of %d "+
 			"messages (%d spent); raise or disable it with --budget\n",
-			b.Limit, b.Dropped, len(msgs), b.Spent)
+			b.Limit, b.Dropped, count, b.Spent)
 	case b.Shrunk:
 		fmt.Fprintf(stderr, "cc-search: warning: previews were shortened to fit the %d "+
 			"character budget (%d spent); raise or disable it with --budget\n",
@@ -1265,5 +1275,5 @@ func runRead(args []string, cfg Config, stdout, stderr io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
-	return f.emit(stdout, stderr, msgs, f.outputOptions(false))
+	return f.emitResponse(stdout, stderr, output.FormatFocused(msgs, f.outputOptions(false), []string{id}), len(msgs))
 }

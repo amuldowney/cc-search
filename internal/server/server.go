@@ -290,7 +290,7 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 			}
 			return apiError{status: status, code: code, message: err.Error()}
 		}
-		writeJSON(w, http.StatusOK, output.Format(msgs, options.Options))
+		writeJSON(w, http.StatusOK, output.FormatFocused(msgs, options.Options, []string{id}))
 		return nil
 	}); err != nil {
 		writeDBError(w, err)
@@ -507,17 +507,24 @@ func (s *Server) handleContext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	contextMessages := make([]transcript.Message, 0, len(expanded))
+	links := make(map[string][]string, len(expanded))
+	previews := make(map[string]string, len(selected))
+	focus := make([]string, 0, len(selected))
+	for _, hit := range selected {
+		focus = append(focus, hit.ID)
+		previews[hit.ID] = hit.SearchPreview
+	}
 	for _, item := range expanded {
+		item.Message.SearchPreview = previews[item.Message.ID]
 		contextMessages = append(contextMessages, item.Message)
+		links[item.Message.ID] = item.HitIDs
 	}
 	options.Options.Truncated, options.Options.Relaxed = truncated, relaxed
-	contextResponse := output.Format(contextMessages, options.Options)
-	hitOptions := options.Options
-	hitOptions.Budget = 0
-	hitResponse := output.Format(selected, hitOptions)
+	contextResponse := output.FormatFocused(contextMessages, options.Options, focus)
+	hitResponse := output.HitReferences(selected)
 	results := make([]output.ContextResult, 0, len(contextResponse.Results))
-	for i, result := range contextResponse.Results {
-		results = append(results, output.ContextResult{Result: result, HitIDs: expanded[i].HitIDs})
+	for _, result := range contextResponse.Results {
+		results = append(results, output.ContextResult{Result: result, HitIDs: links[result.ID]})
 	}
 	writeJSON(w, http.StatusOK, output.ContextResponse{Query: pattern, Hits: hitResponse.Results, Results: results,
 		TotalHits: len(selected), Total: len(results), Truncated: contextResponse.Truncated, Relaxed: relaxed, Budget: contextResponse.Budget})

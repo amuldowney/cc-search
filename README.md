@@ -222,6 +222,9 @@ The budget shapes output rather than blindly truncating JSON:
 - preview mode shrinks previews to keep more hits, then drops results only when
   the minimum preview still does not fit
 - full mode emits whole message bodies in rank order until the budget is used
+- `read` and `context` reserve budget for the addressed/matched records first,
+  then nearby messages, retaining chronological display order; oversized
+  incidental full bodies are skipped rather than hiding the evidence
 - every response reports `budget.limit`, `budget.spent`, `budget.dropped`, and
   `budget.shrunk`
 
@@ -233,7 +236,10 @@ it no longer drops newer low-relevance matches through an intermediate FTS cap.
 
 `context` first selects relevant hits and then returns a deduplicated,
 chronological expansion. Each expanded result identifies the search hits that
-caused it to be included.
+caused it to be included. Its `hits` array contains metadata-only handles;
+bounded message bodies appear once in `results`, not again outside the budget.
+An oversized selected body is still clipped and explicitly reports a shrunk
+budget; clipping is not a claim that the complete message was read.
 
 ## Loopback Agent API
 
