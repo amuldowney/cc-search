@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "dataset_version": "cc-search-synthetic-evidence-seed-1.0.0",
+  "as_of_cutoff": "2026-11-30T23:59:59Z",
+  "provenance": "Fully authored synthetic corpus and judgments; held_out_synthetic is authored here, not blind or real-world evaluation.",
+  "index_schema_version": 9,
+  "files": {
+    "cases_file": "cases.json",
+    "cases_sha256": "ddc6525824bc33872ff553767d827a009e12a8235cb487303a25cf406e542470",
+    "corpus_file": "corpus.jsonl",
+    "corpus_sha256": "1f2c6c559ebee6e6daea63dfe960b9dab21be75e72f78544d527422b31541a5b"
+  },
+  "case_count": 70,
+  "answerable_case_count": 62,
+  "held_out_synthetic_case_count": 21,
+  "development_case_count": 49
+}

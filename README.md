@@ -309,6 +309,11 @@ make build            # ./cc-search
 make deploy           # test, vet, install, and verify
 ```
 
+A retrieval-only synthetic baseline is available with
+`make eval EVAL_OUT=/path/to/eval-report.json`; see
+[`docs/retrieval-evaluation.md`](docs/retrieval-evaluation.md) for scope and
+metric definitions.
+
 The code is organized as:
 
 - `internal/transcript` — JSONL parsing and Claude/pi/Codex record normalization

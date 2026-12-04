@@ -3,8 +3,9 @@
 TAGS := sqlite_fts5
 PREFIX ?= $(HOME)/.local
 INSTALL_PATH ?= $(PREFIX)/bin/cc-search
+EVAL_OUT ?=
 
-.PHONY: build test vet install verify-install deploy clean
+.PHONY: build test vet install verify-install deploy eval clean
 
 build:
 	go build -tags $(TAGS) -o cc-search ./cmd/cc-search
@@ -57,6 +58,10 @@ verify-install:
 deploy: test vet
 	@$(MAKE) --no-print-directory install INSTALL_PATH="$(INSTALL_PATH)"
 	@$(MAKE) --no-print-directory verify-install INSTALL_PATH="$(INSTALL_PATH)"
+
+eval:
+	@test -n "$(EVAL_OUT)" || { echo "set EVAL_OUT to an explicit report path (see docs/retrieval-evaluation.md)" >&2; exit 2; }
+	TMPDIR=/tmp GOPROXY=off GOTOOLCHAIN=local go run -tags $(TAGS) ./cmd/cc-search-eval --out "$(EVAL_OUT)"
 
 clean:
 	rm -f cc-search

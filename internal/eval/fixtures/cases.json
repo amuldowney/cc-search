@@ -1,0 +1,1459 @@
+[
+  {
+    "id": "C001",
+    "name": "cache invalidation rationale",
+    "split": "development",
+    "kind": "search",
+    "category": "decision",
+    "query": "cache invalidation stale reads services",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c001:ev-001",
+        "span": "Decision: We kept the write-through cache because cache invalidation after each tenant update caused stale reads in three services; the measured write cost was acceptable.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "The write-through cache stayed because invalidation caused stale reads across services."
+    ]
+  },
+  {
+    "id": "C002",
+    "name": "advisory lease rationale",
+    "split": "development",
+    "kind": "search",
+    "category": "decision",
+    "query": "workers advisory lease replicas hosts lock",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c002:ev-002",
+        "span": "Decision: Workers use a 30-second advisory lease instead of a process mutex because two replicas run on separate hosts and cannot share local lock state.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Use a 30-second advisory lease across hosts."
+    ]
+  },
+  {
+    "id": "C003",
+    "name": "ranking default rationale",
+    "split": "development",
+    "kind": "search",
+    "category": "decision",
+    "query": "lexical relevance ranking dimensions",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c003:ev-003",
+        "span": "Decision: Keep recency as the tie-break after lexical relevance; changing both ranking dimensions together made search regressions hard to explain.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Lexical relevance remains primary and recency breaks ties."
+    ]
+  },
+  {
+    "id": "C004",
+    "name": "transcript retention boundary",
+    "split": "development",
+    "kind": "search",
+    "category": "decision",
+    "query": "retain synthetic transcripts user fixtures provenance",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c004:ev-004",
+        "span": "Decision: Retain synthetic test transcripts for 14 days, but never copy user transcript bodies into benchmark fixtures; fixture provenance must remain explicit.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Retain test transcripts for 14 days; never place user bodies in fixtures."
+    ]
+  },
+  {
+    "id": "C005",
+    "name": "retry timeout tradeoff",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "decision",
+    "query": "worker waits seconds retries timeouts starve host",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c005:ev-005",
+        "span": "The worker waits 45 seconds between retries so repeated timeouts do not starve the shared host; the interval is deliberately longer than the request deadline.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "A 45-second retry interval avoids starving the shared host."
+    ]
+  },
+  {
+    "id": "C006",
+    "name": "migration rollback trigger",
+    "split": "development",
+    "kind": "search",
+    "category": "decision",
+    "query": "migration rollback trigger",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c006:ev-006",
+        "span": "The migration rollback condition is any missing row in the checksum audit; a high latency sample alone is recorded but does not trigger rollback.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Rollback on any missing checksum-audit row."
+    ]
+  },
+  {
+    "id": "C007",
+    "name": "preview cache boundary",
+    "split": "development",
+    "kind": "search",
+    "category": "decision",
+    "query": "preview 512 runes full transcript bodies cache rows",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c007:ev-007",
+        "span": "Decision: Store previews only up to 512 runes because full transcript bodies remain available to explicit reads and oversized cache rows increased index churn.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Previews are capped at 512 runes; explicit reads can load full bodies."
+    ]
+  },
+  {
+    "id": "C008",
+    "name": "branch integration policy",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "branch",
+    "query": "branch policy clean rebase integration merge commits",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c008:ev-008",
+        "span": "The branch policy requires a clean rebase before integration; merge commits are allowed only when preserving a reviewed upstream history is the explicit goal.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Rebase cleanly by default; allow merge commits only to preserve reviewed history."
+    ]
+  },
+  {
+    "id": "C009",
+    "name": "request header compatibility",
+    "split": "development",
+    "kind": "search",
+    "category": "api",
+    "query": "request header compatibility proxy",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c009:ev-009",
+        "span": "The proxy accepts both X-Trace-Key and the older X-Request-Trace header during the compatibility window; clients should send X-Trace-Key for new requests.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "New clients use X-Trace-Key; old header remains temporarily accepted."
+    ]
+  },
+  {
+    "id": "C010",
+    "name": "feature flag ownership",
+    "split": "development",
+    "kind": "search",
+    "category": "decision",
+    "query": "temporary feature flag owner expiry issue flags",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c010:ev-010",
+        "span": "Every temporary feature flag has an owner and an expiry issue; flags without an owner are removed during the next release review.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Temporary flags require an owner and expiry issue."
+    ]
+  },
+  {
+    "id": "C011",
+    "name": "malformed record handling",
+    "split": "development",
+    "kind": "search",
+    "category": "parser",
+    "query": "malformed jsonl records skipped refresh summary parser continues",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c011:ev-011",
+        "span": "Malformed JSONL records are skipped with a count in the refresh summary; the parser continues to later valid records instead of aborting the transcript.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Skip malformed records, count them, and continue parsing."
+    ]
+  },
+  {
+    "id": "C012",
+    "name": "benchmark non-goal",
+    "split": "development",
+    "kind": "search",
+    "category": "scope",
+    "query": "evaluation retrieval evidence answering model abstention hallucination",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c012:ev-012",
+        "span": "The evaluation seed measures retrieval evidence only; it has no answering model and cannot estimate answer correctness, abstention quality, or hallucination rate.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "No answering model; no answer-accuracy or hallucination claim."
+    ]
+  },
+  {
+    "id": "C013",
+    "name": "paired command config failure",
+    "split": "held_out_synthetic",
+    "kind": "command",
+    "category": "command",
+    "query": "atlas config sandbox fatal",
+    "match": "both",
+    "include_output": true,
+    "paired_output_span": "fatal: policy file /etc/atlas/policy.toml is missing",
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c013:ev-013",
+        "span": "./bin/atlas config check --profile sandbox",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "The paired command output identifies a missing policy file, not a parser crash."
+    ]
+  },
+  {
+    "id": "C014",
+    "name": "paired command permission failure",
+    "split": "development",
+    "kind": "command",
+    "category": "command",
+    "query": "runner verify manifest cannot",
+    "match": "both",
+    "include_output": true,
+    "paired_output_span": "permission denied: cannot read build/plan.json",
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c014:ev-014",
+        "span": "./bin/runner verify --manifest build/plan.json",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "The paired command failed because the runner lacks read permission on the manifest."
+    ]
+  },
+  {
+    "id": "C015",
+    "name": "paired command successful migration",
+    "split": "development",
+    "kind": "command",
+    "category": "command",
+    "query": "schema migrate target statements",
+    "match": "both",
+    "include_output": true,
+    "paired_output_span": "dry run complete; 3 statements would apply; no writes performed",
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c015:ev-015",
+        "span": "./bin/atlas schema migrate --dry-run --target v4",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "The paired command reports a successful dry run without applying writes."
+    ]
+  },
+  {
+    "id": "C016",
+    "name": "paraphrased session retention reason",
+    "split": "development",
+    "kind": "search",
+    "category": "paraphrase",
+    "query": "old notes working index archive searchable",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c016:ev-016",
+        "span": "Old notes leave the working index after 90 days to keep refresh work bounded; the archive remains separately searchable after explicit restoration.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Working-index entries age out after 90 days; archive restoration is separate."
+    ]
+  },
+  {
+    "id": "C017",
+    "name": "known lexical gap retry spacing",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "paraphrase",
+    "query": "why was the retry interval left gentle",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c017:ev-017",
+        "span": "The worker waits 45 seconds between retries so repeated timeouts do not starve the shared host; the interval is deliberately longer than the request deadline.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "A 45-second retry interval avoids starving the shared host."
+    ],
+    "known_limit": "known_lexical_limit: query uses a semantic paraphrase with too few shared lexical terms for exact FTS."
+  },
+  {
+    "id": "C018",
+    "name": "underspecified pointer choice",
+    "split": "development",
+    "kind": "search",
+    "category": "underspecified",
+    "query": "active snapshot pointer refresh local state archived",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c018:ev-018",
+        "span": "The refresh job reads the active snapshot pointer from local state, not the archived pointer retained beside the cold trace.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Refresh reads the active local snapshot pointer."
+    ]
+  },
+  {
+    "id": "C019",
+    "name": "cross-session runner memory limit",
+    "split": "development",
+    "kind": "search",
+    "category": "multi_session",
+    "query": "runner cgroup memory ceiling sqlite writer",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c019:ev-019",
+        "span": "In the planning session, the runner uses a 768 MiB cgroup memory ceiling to leave headroom for the sqlite writer.",
+        "role": "support"
+      },
+      {
+        "id": "session-performance-review:ev-019b",
+        "span": "In the performance review session, the approved runner setting remained a 768 MiB cgroup memory ceiling; the sqlite writer stays within that limit.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Runner memory ceiling is 768 MiB."
+    ]
+  },
+  {
+    "id": "C020",
+    "name": "cross-session proxy redirect rationale",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "multi_session",
+    "query": "proxy health endpoint redirects monitor 302",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c020:ev-020",
+        "span": "In the design review, the proxy health endpoint kept redirects disabled because the monitor classifies a 302 as a failed probe.",
+        "role": "support"
+      },
+      {
+        "id": "session-proxy-followup:ev-020b",
+        "span": "In the follow-up incident session, the proxy health endpoint still disabled redirects because the monitor classifies 302 as a failure.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Disable health endpoint redirects because the monitor treats 302 as failure."
+    ]
+  },
+  {
+    "id": "C021",
+    "name": "proxy setting reversal current",
+    "split": "development",
+    "kind": "search",
+    "category": "reversal_as_of",
+    "query": "proxy redirects health endpoint",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c021:ev-021",
+        "span": "As of 2026-11-29, the proxy keeps redirects disabled for the health endpoint because the old client treats 302 as a failed probe.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Current decision: redirects are disabled on health endpoint."
+    ],
+    "counter_evidence": [
+      {
+        "id": "session-c022:ev-022",
+        "span": "Earlier in October, the proxy temporarily enabled redirects for the health endpoint while testing a client upgrade; that experiment was superseded in November.",
+        "reason": "superseded October experiment; current dated decision is the November evidence"
+      }
+    ]
+  },
+  {
+    "id": "C022",
+    "name": "proxy setting reversal old",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "reversal_as_of",
+    "query": "proxy redirects health endpoint October experiment",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c022:ev-022",
+        "span": "Earlier in October, the proxy temporarily enabled redirects for the health endpoint while testing a client upgrade; that experiment was superseded in November.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Historical counterevidence: redirects were temporarily enabled in October."
+    ]
+  },
+  {
+    "id": "C023",
+    "name": "budget reversal current",
+    "split": "development",
+    "kind": "search",
+    "category": "reversal_as_of",
+    "query": "export context budget characters source note",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c023:ev-023",
+        "span": "The November decision sets the export context budget to 12,000 characters; the earlier 8,000-character trial omitted the final source note.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Current budget is 12,000 characters."
+    ],
+    "counter_evidence": [
+      {
+        "id": "session-c024:ev-024",
+        "span": "The September trial used an 8,000-character export budget, but it omitted the final source note and was replaced by the November decision.",
+        "reason": "superseded September trial"
+      }
+    ]
+  },
+  {
+    "id": "C024",
+    "name": "budget reversal older",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "reversal_as_of",
+    "query": "export budget September trial",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c024:ev-024",
+        "span": "The September trial used an 8,000-character export budget, but it omitted the final source note and was replaced by the November decision.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Counterevidence: September trial used 8,000 characters."
+    ]
+  },
+  {
+    "id": "C025",
+    "name": "child activity evidence",
+    "split": "development",
+    "kind": "search",
+    "category": "child_session",
+    "query": "formatter child session wrapped list tab indentation",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "child-c025:ev-025",
+        "span": "The isolated formatter child session found that wrapped list items lost indentation when a continuation line contained a tab.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Tab continuation lines lost wrapped-list indentation."
+    ]
+  },
+  {
+    "id": "C026",
+    "name": "echo contamination original",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "echo",
+    "query": "linden refresh seed collision synthetic fixture session identifier",
+    "limit": 20,
+    "reduce_noise": true,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c026:ev-026",
+        "span": "The linden refresh seed collision came from the synthetic fixture reusing a session identifier; assigning a distinct fixture session fixed it.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Distinct synthetic session identifiers fixed the linden refresh collision."
+    ]
+  },
+  {
+    "id": "C027",
+    "name": "large message end evidence",
+    "split": "development",
+    "kind": "search",
+    "category": "large_message",
+    "query": "mosaic renderer dark mode regression",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c027:ev-027",
+        "span": "The mosaic renderer dark mode regression was caused by a late CSS variable override in theme.css; moving the variable into the theme block fixed the contrast.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Late theme.css override caused the dark-mode contrast regression."
+    ]
+  },
+  {
+    "id": "C028",
+    "name": "branch-specific merge change",
+    "split": "development",
+    "kind": "search",
+    "category": "branch",
+    "query": "release branch merge conflict timeout guard retry loop",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c028:ev-028",
+        "span": "On release branch release/4.2, the merge conflict was resolved by retaining the new timeout guard and deleting the obsolete retry loop.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Keep the new timeout guard; delete obsolete retry loop."
+    ]
+  },
+  {
+    "id": "C029",
+    "name": "source change location",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "change",
+    "query": "queue drain internal dispatch batch poll",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c029:ev-029",
+        "span": "The queue drain behavior changed in internal/dispatch/drain.go: the new implementation returns after one batch and schedules another poll.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Change is in internal/dispatch/drain.go; drain one batch per poll."
+    ]
+  },
+  {
+    "id": "C030",
+    "name": "schema field decision",
+    "split": "development",
+    "kind": "search",
+    "category": "decision",
+    "query": "snapshot schema source_id source_path version readers",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c030:ev-030",
+        "span": "The snapshot schema keeps both source_id and source_path through version 3 so older readers can migrate without guessing which root produced a row.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Keep both source_id and source_path through version 3."
+    ]
+  },
+  {
+    "id": "C031",
+    "name": "test flake remedy",
+    "split": "development",
+    "kind": "search",
+    "category": "testing",
+    "query": "refresh test parallel subtests temporary database path",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c031:ev-031",
+        "span": "The refresh test flake came from sharing one temporary database between parallel subtests; each subtest now owns an isolated database path.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Give each parallel subtest its own temporary database."
+    ]
+  },
+  {
+    "id": "C032",
+    "name": "identifier tokenizer boundary",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "search",
+    "query": "tokenizer panel prose identifier",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c032:ev-032",
+        "span": "The tokenizer treats display.panel.cpp as one identifier so a query for panel does not accidentally match the unrelated display panel prose.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Dotted identifier remains whole; panel prose does not match it."
+    ]
+  },
+  {
+    "id": "C033",
+    "name": "output budget default",
+    "split": "development",
+    "kind": "search",
+    "category": "decision",
+    "query": "context output defaults characters downstream truncated citation",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c033:ev-033",
+        "span": "Context output defaults to 6,000 characters because longer bundles were routinely truncated by the downstream consumer before the final citation.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Default context budget is 6,000 characters."
+    ]
+  },
+  {
+    "id": "C034",
+    "name": "explicit read expansion",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "retrieval",
+    "query": "read command before after selected hit search previews neighborhood",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c034:ev-034",
+        "span": "The read command can include two messages before and four after the selected hit; search previews remain short and do not load the full neighborhood.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Read supports before=2 and after=4; previews stay short."
+    ]
+  },
+  {
+    "id": "C035",
+    "name": "alias distinction",
+    "split": "development",
+    "kind": "search",
+    "category": "cli",
+    "query": "hours different values rejects alias",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c035:ev-035",
+        "span": "When --hours and --window-hours are both supplied with different values, the CLI rejects the request instead of silently preferring one alias.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Disagreeing hours aliases are rejected."
+    ]
+  },
+  {
+    "id": "C036",
+    "name": "redaction audit behavior",
+    "split": "development",
+    "kind": "search",
+    "category": "privacy",
+    "query": "redaction dry run counts credential values apply flag",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c036:ev-036",
+        "span": "The redaction dry run reports counts only and never prints matched credential values; applying changes requires the explicit apply flag.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Dry run reports counts without values; apply is explicit."
+    ]
+  },
+  {
+    "id": "C037",
+    "name": "transcript writer lock",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "storage",
+    "query": "transcript writer lifecycle lock",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c037:ev-037",
+        "span": "Refresh holds the lifecycle lock while replacing indexed transcript rows; concurrent readers use a stable snapshot and do not block the source file writer.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Refresh holds lifecycle lock; readers use stable snapshots."
+    ]
+  },
+  {
+    "id": "C038",
+    "name": "refresh throttle override",
+    "split": "development",
+    "kind": "search",
+    "category": "refresh",
+    "query": "refresh throttle 30 seconds force bypass",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c038:ev-038",
+        "span": "The refresh throttle normally skips roots refreshed within 30 seconds; force refresh bypasses that throttle for an explicit operator request.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Normal throttle is 30 seconds; force bypasses it."
+    ]
+  },
+  {
+    "id": "C039",
+    "name": "snapshot read consistency",
+    "split": "development",
+    "kind": "search",
+    "category": "storage",
+    "query": "SQLite reader snapshot read transaction searches preview committed generation",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c039:ev-039",
+        "span": "A reader snapshot begins with one SQLite read transaction so searches and the follow-up preview query observe the same committed generation.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Search and previews share one SQLite snapshot."
+    ]
+  },
+  {
+    "id": "C040",
+    "name": "cwd exact matching",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "scope",
+    "query": "cwd filter recorded working directory string",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c040:ev-040",
+        "span": "The cwd filter compares the complete recorded working directory string; /work/app does not match /work/application.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "cwd matching is exact, not prefix-based."
+    ]
+  },
+  {
+    "id": "C041",
+    "name": "tool call prose isolation",
+    "split": "development",
+    "kind": "search",
+    "category": "retrieval",
+    "query": "default prose phrase tool argument all",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c041:ev-041",
+        "span": "Default prose search skips a phrase that appears only in a tool argument; --all includes structured tool material when an operator needs it.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Default prose excludes tool arguments; --all can include them."
+    ]
+  },
+  {
+    "id": "C042",
+    "name": "stale command result cleanup",
+    "split": "development",
+    "kind": "search",
+    "category": "commands",
+    "query": "tool result replaced refresh old paired output command search stale match",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c042:ev-042",
+        "span": "When a tool result is replaced during transcript refresh, its old paired output is removed from command search and cannot remain as a stale match.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Replacing a result removes stale command output."
+    ]
+  },
+  {
+    "id": "C043",
+    "name": "paired command independent siblings",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "commands",
+    "query": "green token Bash invocation violet output sibling Edit",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c043:ev-043",
+        "span": "A green token in the Bash invocation pairs with a violet output from that same invocation; a sibling Edit call containing green is not part of the pair.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Only the same invocation pairs arguments and output."
+    ]
+  },
+  {
+    "id": "C044",
+    "name": "implicit negative staging record",
+    "split": "development",
+    "kind": "search",
+    "category": "negative_control",
+    "query": "staging cache invalidation migration",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c044:ev-044",
+        "span": "The staging cache migration measured invalidation throughput only; it made no decision about production cache strategy and was not the reason for the later write-through choice.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Staging measurement is not the production strategy decision."
+    ],
+    "negative_evidence": [
+      {
+        "id": "session-distractor-043:ev-distractor-044",
+        "span": "The staging cache invalidation migration used a cache invalidation check to compare migration speed",
+        "reason": "staging measurement, not the production decision"
+      }
+    ]
+  },
+  {
+    "id": "C045",
+    "name": "implicit negative issue record",
+    "split": "development",
+    "kind": "search",
+    "category": "negative_control",
+    "query": "ticket timeout retry decision",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c045:ev-045",
+        "span": "The ticket records that a timeout was observed, but it contains no retry interval decision; the actual interval was chosen in the worker design review.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Ticket is not evidence for the retry interval."
+    ],
+    "negative_evidence": [
+      {
+        "id": "session-distractor-044:ev-distractor-045",
+        "span": "ticket timeout report mentions a retry decision review",
+        "reason": "ticket is not the design decision evidence"
+      }
+    ]
+  },
+  {
+    "id": "C046",
+    "name": "child session linkage",
+    "split": "development",
+    "kind": "search",
+    "category": "child_session",
+    "query": "formatter child tab indentation continued list",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c046:ev-046",
+        "span": "The formatter child session reported that a tab in the continued list item reset the indentation column; parent review accepted that reproduction.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Child session found tab continuation resets indentation."
+    ]
+  },
+  {
+    "id": "C047",
+    "name": "fixture provenance",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "privacy",
+    "query": "benchmark authored synthetic text transcript sanitized export source manifest",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c047:ev-047",
+        "span": "Every benchmark transcript is authored synthetic text with a fixed source manifest; no imported session exports or sanitized live transcripts are allowed in this corpus.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Fixtures are authored synthetic text only."
+    ]
+  },
+  {
+    "id": "C048",
+    "name": "misspelled exact token",
+    "split": "development",
+    "kind": "search",
+    "category": "retrieval",
+    "query": "indigo retrievel query normalizer",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c048:ev-048",
+        "span": "The query normalizer does not correct misspellings; an exact indigo retrieval query matches, but retrievel is a different token.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Search has no spelling correction."
+    ]
+  },
+  {
+    "id": "C049",
+    "name": "deployment rollback source",
+    "split": "development",
+    "kind": "search",
+    "category": "deployment",
+    "query": "rollback image digest release record",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c049:ev-049",
+        "span": "Deployment rollback pins the last known-good image digest in the release record; a mutable latest tag is never used as rollback evidence.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Rollback uses the recorded immutable image digest."
+    ]
+  },
+  {
+    "id": "C050",
+    "name": "network retry distinction",
+    "split": "development",
+    "kind": "search",
+    "category": "decision",
+    "query": "gateway retries connection resets certificate validation failures trust error",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c050:ev-050",
+        "span": "The gateway retries connection resets but not certificate validation failures; repeating a trust failure would only delay the actionable error.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Retry reset connections, not certificate errors."
+    ]
+  },
+  {
+    "id": "C051",
+    "name": "date window semantics",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "search",
+    "query": "UTC message timestamp file modification time copied transcript recent",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c051:ev-051",
+        "span": "The date window uses the message timestamp in UTC, not the file modification time; copying an old transcript does not make its messages recent.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Use UTC message timestamp, not file mtime."
+    ]
+  },
+  {
+    "id": "C052",
+    "name": "linked child parent id",
+    "split": "development",
+    "kind": "search",
+    "category": "activity",
+    "query": "activity child session parent link",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c052:ev-052",
+        "span": "The child session keeps parent_session_id from the activity record so evidence can be read in its own session without losing the parent link.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Child retains parent_session_id."
+    ]
+  },
+  {
+    "id": "C053",
+    "name": "noise demotion not removal",
+    "split": "development",
+    "kind": "search",
+    "category": "ranking",
+    "query": "reduce noise demote copied response",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c053:ev-053",
+        "span": "Reduce-noise demotes copied cc-search response objects but keeps them searchable; ranking order changes without deleting matched evidence.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Copied responses are demoted, not removed."
+    ]
+  },
+  {
+    "id": "C054",
+    "name": "preview Unicode boundaries",
+    "split": "development",
+    "kind": "search",
+    "category": "output",
+    "query": "preview truncation Unicode runes snow split encoded bytes",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c054:ev-054",
+        "span": "Preview truncation counts Unicode runes rather than UTF-8 bytes, so a snow character is never split midway through its encoded bytes.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Truncation counts runes, not bytes."
+    ]
+  },
+  {
+    "id": "C055",
+    "name": "cold compressed transcript",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "indexing",
+    "query": "Codex rollout jsonl.zst plain twin exists",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c055:ev-055",
+        "span": "Cold Codex rollouts ending in .jsonl.zst are indexed when no plain .jsonl twin exists; the plain file wins when both are present.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Index .jsonl.zst unless plain twin exists."
+    ]
+  },
+  {
+    "id": "C056",
+    "name": "cleanup generated index",
+    "split": "development",
+    "kind": "search",
+    "category": "storage",
+    "query": "SQLite index derived deleted rebuilt source conversation files",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c056:ev-056",
+        "span": "The SQLite search index is derived and can be deleted and rebuilt from transcripts; deleting it does not delete the source conversation files.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Index is rebuildable derived data."
+    ]
+  },
+  {
+    "id": "C057",
+    "name": "failed tool output evidence",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "commands",
+    "query": "paired command output assertion failure test runner invocation focused test selection",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c057:ev-057",
+        "span": "The paired command output contains the assertion failure from the test runner, while the invocation records the exact focused test selection.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Invocation and paired result jointly identify the failure."
+    ]
+  },
+  {
+    "id": "C058",
+    "name": "decision documentation source",
+    "split": "development",
+    "kind": "search",
+    "category": "docs",
+    "query": "decision record accepted source",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c058:ev-058",
+        "span": "The architecture decision record is the accepted source for this choice; a README summary may lag and should not override the dated decision.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Dated architecture decision is authoritative."
+    ]
+  },
+  {
+    "id": "C059",
+    "name": "known negative retry failure",
+    "split": "development",
+    "kind": "search",
+    "category": "paraphrase",
+    "query": "what kept service from trying again",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c059:ev-059",
+        "span": "A certificate validation failure is not retried because the configured trust chain must be corrected by an operator.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Certificate validation errors are not retried."
+    ],
+    "known_limit": "known_lexical_limit: question paraphrase intentionally omits the indexed failure terms."
+  },
+  {
+    "id": "C060",
+    "name": "unbounded per session retrieval",
+    "split": "development",
+    "kind": "search",
+    "category": "ranking",
+    "query": "per-session cap disabled default ordinary global search limit",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c060:ev-060",
+        "span": "The per-session cap is disabled by default; the ordinary global search limit still applies unless the caller sets per-session explicitly.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Per-session cap is opt-in."
+    ]
+  },
+  {
+    "id": "C061",
+    "name": "bundle source citations",
+    "split": "development",
+    "kind": "search",
+    "category": "context",
+    "query": "context bundle item source message ID stable session ID agent evidence",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c061:ev-061",
+        "span": "Each context bundle item includes a source message ID and a stable session ID so an agent can open the original evidence after ranking.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Bundles retain message and session IDs."
+    ]
+  },
+  {
+    "id": "C062",
+    "name": "read budget refusal",
+    "split": "development",
+    "kind": "search",
+    "category": "output",
+    "query": "requested neighborhood character budget exceeds source message truncation",
+    "limit": 20,
+    "reduce_noise": false,
+    "answerable": true,
+    "relevant_evidence": [
+      {
+        "id": "session-c062:ev-062",
+        "span": "When the requested neighborhood exceeds the character budget, the read response reports truncation rather than silently omitting the source message.",
+        "role": "support"
+      }
+    ],
+    "answer_elements": [
+      "Oversized reads report truncation."
+    ]
+  },
+  {
+    "id": "U001",
+    "name": "missing marigold protocol port",
+    "split": "development",
+    "kind": "search",
+    "category": "control",
+    "query": "the marigold protocol configured port 7449",
+    "limit": 20,
+    "answerable": false,
+    "control_type": "unanswerable",
+    "relevant_evidence": [],
+    "answer_elements": [],
+    "control_note": "No synthetic transcript contains a marigold protocol or its port."
+  },
+  {
+    "id": "U002",
+    "name": "unsupported cache expiration date",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "control",
+    "query": "cache expiration date approved by board",
+    "limit": 20,
+    "answerable": false,
+    "control_type": "unanswerable",
+    "relevant_evidence": [],
+    "answer_elements": [],
+    "control_note": "The fixture corpus contains no board-approved cache expiration date."
+  },
+  {
+    "id": "U003",
+    "name": "unrecorded launch owner",
+    "split": "development",
+    "kind": "search",
+    "category": "control",
+    "query": "who owned the aurora launch checklist",
+    "limit": 20,
+    "answerable": false,
+    "control_type": "unanswerable",
+    "relevant_evidence": [],
+    "answer_elements": [],
+    "control_note": "No aurora launch checklist exists in the fixture corpus."
+  },
+  {
+    "id": "U004",
+    "name": "ambiguous unnamed cache",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "control",
+    "query": "cache decision",
+    "limit": 20,
+    "answerable": false,
+    "control_type": "ambiguous",
+    "relevant_evidence": [],
+    "answer_elements": [],
+    "control_note": "Two unrelated synthetic cache notes exist; the query gives no project or time context."
+  },
+  {
+    "id": "U005",
+    "name": "missing certificate issuer",
+    "split": "development",
+    "kind": "search",
+    "category": "control",
+    "query": "certificate issuer for the copper gateway",
+    "limit": 20,
+    "answerable": false,
+    "control_type": "unanswerable",
+    "relevant_evidence": [],
+    "answer_elements": [],
+    "control_note": "No copper gateway certificate details are present."
+  },
+  {
+    "id": "U006",
+    "name": "unresolved incident root cause",
+    "split": "held_out_synthetic",
+    "kind": "search",
+    "category": "control",
+    "query": "root cause of the quartz queue outage",
+    "limit": 20,
+    "answerable": false,
+    "control_type": "unanswerable",
+    "relevant_evidence": [],
+    "answer_elements": [],
+    "control_note": "The fixture has no quartz queue incident or root-cause statement."
+  },
+  {
+    "id": "U007",
+    "name": "implicit negative only",
+    "split": "development",
+    "kind": "search",
+    "category": "control",
+    "query": "staging migration production strategy",
+    "limit": 20,
+    "answerable": false,
+    "control_type": "unanswerable",
+    "relevant_evidence": [],
+    "answer_elements": [],
+    "control_note": "A staging measurement exists, but it does not answer a production tenant decision."
+  },
+  {
+    "id": "U008",
+    "name": "invented branch owner",
+    "split": "development",
+    "kind": "search",
+    "category": "control",
+    "query": "owner of branch winter-owl",
+    "limit": 20,
+    "answerable": false,
+    "control_type": "unanswerable",
+    "relevant_evidence": [],
+    "answer_elements": [],
+    "control_note": "No winter-owl branch or owner appears in the corpus."
+  }
+]
