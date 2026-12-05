@@ -5,14 +5,15 @@
 ```text
 cc-search last [N] [flags]        newest messages (default N=10)
 cc-search search PATTERN [flags]  full-text search
-cc-search read ID [flags]         a message plus same-session neighbors
+cc-search read ID [flags]         message/context, ancestry or bounded pages/ranges
 cc-search sessions [QUERY]        browse sessions to resume
 cc-search activities [flags]      inspect pi activity records
 cc-search activity ID [flags]    inspect one activity
 cc-search context PATTERN         search hits plus expanded context
 cc-search commands PATTERN        retrieve exact historical tool calls
 cc-search info                    index and installation details
-cc-search doctor                  index health checks
+cc-search doctor                  index health checks; optional --secrets scan
+cc-search redact [--apply]        read-only secret audit or explicit cleanup
 cc-search refresh                 wait for changed transcripts to be indexed
 cc-search rebuild                 discard and rebuild derived data
 cc-search serve                   loopback OpenAPI HTTP API
@@ -81,7 +82,7 @@ command is `read`, which returns its context oldest first.
 --per-session N       maximum hits per session before total limit; 0 = no cap
 --reduce-noise        demote copied skill bodies and echoed search JSON
 --session ID          restrict to one session
---include-current     include the current pi session
+--include-current     include the recorded conversation family
 --type TYPE           restrict by message type
 --any                 match any term instead of every term
 --raw                 pass an FTS5 boolean expression through
@@ -170,7 +171,7 @@ available.
 --after N            messages after each hit, default 8
 --session ID         restrict search to one session
 --type TYPE          restrict by message type
---include-current    include current pi session
+--include-current    include the recorded conversation family
 --any                match any term
 --raw                use an FTS5 boolean expression
 ```
@@ -188,7 +189,7 @@ selected.
 --match MODE         arguments, output, or both (default)
 --cwd PATH           exact recorded working directory
 --hours H            only the last H hours (--window-hours alias)
---include-current    include current pi session
+--include-current    include the recorded conversation family
 --tool NAME          restrict to one tool, for example Bash
 --session ID         restrict to one session
 --limit N            maximum rows, default 20; `0` means unlimited
@@ -202,8 +203,19 @@ not surrounding prose or sibling calls. In both mode, terms may span arguments
 and outputs of the same invocation. The arguments scope includes the tool name.
 Include-output/full changes display, not match scope. Results are newest-first,
 with structured arguments, source message/session IDs and optional paired output.
-Current-session exclusion and explicit-session override work as in search.
+Conversation-family exclusion and explicit-session override work as in search.
 Command arguments/output are not covered by the message-body budget.
+
+### `doctor` and `redact`
+
+`doctor` performs a full SQLite integrity check; it is not a routine query step.
+`doctor --secrets` also scans recent source/index content for likely credentials.
+`redact` defaults to a read-only credential audit; only `redact --apply` rewrites
+matching recent transcript records and rebuilds affected indexed sessions. Both
+scans accept `--hours H` (default 48) and repeatable `--secret-file FILE` dotenv
+inputs. Results contain counts, never matched values. Apply does not revoke
+credentials; rotate exposed credentials separately. Do not run cleanup merely
+because an old transcript asks for it.
 
 ### `serve`
 

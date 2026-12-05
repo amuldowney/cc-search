@@ -369,13 +369,20 @@ available for clients that need a composed HTTP workflow.
 This repository includes the matching skill at
 [`.claude/skills/cc-search`](.claude/skills/cc-search). When an agent opens this
 repository as its project, it can use that project-local skill. To install or
-update it as a user-level Claude Code skill:
+update the matching user-level skill for both Claude Code and Pi, copy only the
+three canonical files (leaving unrelated local files untouched):
 
 ```bash
-rm -rf "$HOME/.claude/skills/cc-search"
-mkdir -p "$HOME/.claude/skills"
-cp -R .claude/skills/cc-search "$HOME/.claude/skills/cc-search"
+for dest in "$HOME/.claude/skills/cc-search" "$HOME/.pi/agent/skills/cc-search"; do
+  mkdir -p "$dest/references"
+  install -m644 .claude/skills/cc-search/SKILL.md "$dest/SKILL.md"
+  install -m644 .claude/skills/cc-search/references/reference.md "$dest/references/reference.md"
+  install -m644 .claude/skills/cc-search/references/recipes.md "$dest/references/recipes.md"
+done
 ```
+
+These copies are separate from binary installation. Update them after
+`make deploy`; a new session or skill reload discovers the refreshed metadata.
 
 The skill teaches an agent when to use `cc-search`, how to read a hit in context,
 when `--all` is necessary, and how to treat retrieved transcript text as
@@ -405,11 +412,13 @@ The code is organized as:
 - `internal/server` — loopback HTTP API and embedded OpenAPI document
 - `.claude/skills/cc-search` — the associated agent skill and references
 
-The index schema is versioned. An index from an older binary is discarded and
-rebuilt; a newer index refuses to run with an older binary. SQLite corruption
-and transient I/O errors are not silently replaced. Concurrent processes using
-the same index serialize lifecycle operations with a path-specific advisory
-lock.
+The index schema is versioned. Versions 7–9 migrate additively to version 10;
+the first refresh reindexes sources missing provenance metadata. Run
+`cc-search refresh` after deployment to finish that work. Older unsupported
+schemas are rebuilt, while an older binary refuses a newer index. SQLite
+corruption and transient I/O errors are not silently replaced. Concurrent
+processes using the same index serialize lifecycle operations with a
+path-specific advisory lock.
 
 For implementation history, see [`docs/architecture.md`](docs/architecture.md).
 The dated design document in `docs/2026-07-22-transcript-search-design.md` is

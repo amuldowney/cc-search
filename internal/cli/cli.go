@@ -85,13 +85,10 @@ search options:
   --exclude-id ID       exclude an exact full message ID (repeatable)
   --exclude-range A,B   exclude inclusive chronological IDs in one source/session
   --cwd PATH            exact recorded session working directory
-  --platform KIND       recorded claude, pi or codex platform
-  --activity ID         effective recorded activity ID
-  --activity-role ROLE  start, response, terminal or child
   --per-session N       cap hits per session before total limit (0 = no cap)
   --reduce-noise        demote copied skills and echoed search JSON
   --session ID          restrict to one session
-  --include-current     include the current session in search results
+  --include-current     include the recorded conversation family in results
   --type TYPE           restrict to user, assistant, system, ...
   --any                 match any term (default: every term must appear)
   --raw                 treat the pattern as an FTS5 boolean expression
@@ -125,7 +122,8 @@ activities options:
 context options:
   --hits N              number of search hits to expand (default 3)
   Supports search time windows, --since/--until, exclusions, --cwd,
-  --per-session and --reduce-noise. --explain adds scope diagnostics.
+  --per-session, --reduce-noise and the recorded metadata filters below.
+  --explain adds scope diagnostics.
   Filtered expansion can contain fewer neighbors than requested.
   --before N            messages before each hit (default 3)
   --after N             messages after each hit (default 8)
@@ -148,7 +146,7 @@ commands options:
   --until TIME          exclusive RFC3339Nano timestamp with explicit offset/Z
   --exclude-id ID       exclude an exact full message ID (repeatable)
   --exclude-range A,B   exclude inclusive chronological IDs in one source/session
-  --include-current     include the current pi session
+  --include-current     include the recorded conversation family
   --tool NAME           restrict to one tool (for example Bash)
   --session ID          restrict to one session
   --limit N             maximum commands returned (default 20; 0 = unlimited)
@@ -162,6 +160,11 @@ last options:
   --until TIME          exclusive RFC3339Nano timestamp with explicit offset/Z
   --exclude-id ID       exclude an exact full message ID (repeatable)
   --exclude-range A,B   exclude inclusive chronological IDs in one source/session
+
+recorded metadata filters (search/context/last/commands):
+  --platform KIND       recorded claude, pi or codex platform
+  --activity ID         effective recorded activity ID
+  --activity-role ROLE  start, response, terminal or child (not authorship/trust)
 
 output options:
   --format json|text    JSON by default; readable blocks with full IDs in text
